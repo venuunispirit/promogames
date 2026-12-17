@@ -1,1 +1,0 @@
-../../../../../games/chess/playerpage.dart

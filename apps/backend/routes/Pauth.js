@@ -82,29 +82,26 @@ router.post('/check-email', async (req, res) => {
   const { email } = req.body;
   if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
 
-  const emailKey = String(email).trim().toLowerCase();
-
   try {
     // 1. Check admin table (users)
-    const [adminRows] = await db.query('SELECT id FROM users WHERE email = ?', [emailKey]);
+    const [adminRows] = await db.query('SELECT id FROM users WHERE email = ?', [email]);
     if (adminRows.length > 0) {
       return res.json({ success: true, type: 'admin' });
     }
 
     // 1.5 Check business owners table
     try {
-      const [boRows] = await db.query('SELECT id FROM business_owners WHERE email = ? AND is_active = 1', [emailKey]);
+      const [boRows] = await db.query('SELECT id FROM business_owners WHERE email = ? AND is_active = 1', [email]);
       if (boRows.length > 0) {
         return res.json({ success: true, type: 'business_owner' });
       }
-    } catch (err) {
-      // business_owners table may not exist yet — surface it so a mismatch is never silent
-      console.warn('check-email business_owners lookup failed:', err.message);
+    } catch {
+      // business_owners table may not exist yet
     }
 
     // 2. Check internal team table (gracefully skip if table doesn't exist)
     try {
-      const [teamRows] = await db.query('SELECT id FROM internal_team WHERE email = ?', [emailKey]);
+      const [teamRows] = await db.query('SELECT id FROM internal_team WHERE email = ?', [email]);
       if (teamRows.length > 0) {
         return res.json({ success: true, type: 'internal_team' });
       }
@@ -113,7 +110,7 @@ router.post('/check-email', async (req, res) => {
     }
 
     // 3. Check promo_players table
-    const [playerRows] = await db.query('SELECT id FROM promo_players WHERE email = ?', [emailKey]);
+    const [playerRows] = await db.query('SELECT id FROM promo_players WHERE email = ?', [email]);
     if (playerRows.length > 0) {
       return res.json({ success: true, type: 'player' });
     }
@@ -244,6 +241,13 @@ router.post('/verify-otp', async (req, res) => {
       }
     } catch {
       // internal_team table may not exist yet — skip silently
+    }
+
+    // ── Registration-form flow (LoginPage): hand back a pending token so the
+    // frontend can collect name/username/dob/etc. before creating the account.
+    if (req.body?.register === true) {
+      const tempToken = jwt.sign({ email, role: 'pending' }, env.JWT_SECRET, { expiresIn: '15m' });
+      return res.json({ success: true, type: 'new', tempToken });
     }
 
     // ── Instant signup: create the player right here with an incomplete profile ──

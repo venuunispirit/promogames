@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
+import { lazy, useState, useEffect, useRef, useCallback, useMemo, useContext, useReducer } from 'react'
+import LogoLoader from '../components/LogoLoader'
+
 import useTTS from '../hooks/useTTS'
 import renderMedia, { isVideoUrl } from '../components/renderMedia'
 import { inAnim } from '../components/animations'
@@ -6,55 +8,76 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import PlayerAuthModal from '../components/PlayerAuthModal'
 import ShareMenu from '../components/ShareMenu'
+import { attachPromoCoinCapture } from '../lib/promocoins'
 
-// Lazy-load game player pages
+// ── Lazy-load game player pages ──────────────────────────────────────────────
 // Each game is only downloaded when the user actually plays it, instead of all
 // 40+ games being bundled into the initial PlayerPage chunk.
-const CrosswordPlayerPage = lazy(() => import('./CrosswordPlayerPage'))
-const SpinPlayerPage = lazy(() => import('./SpinPlayerPage'))
-const MemoryPlayerPage = lazy(() => import('./MemoryPlayerPage'))
-const JigsawPlayerPage = lazy(() => import('./JigsawPlayerPage'))
-const WordSearchPlayerPage = lazy(() => import('./WordSearchPlayerPage'))
-const PouringPlayerPage = lazy(() => import('./PouringPlayerPage'))
-const TyperPlayerPage = lazy(() => import('./TyperPlayerPage'))
-const MathPlayerPage = lazy(() => import('./MathPlayerPage'))
-const MazePlayerPage = lazy(() => import('./MazePlayerPage'))
-const Game2048PlayerPage = lazy(() => import('./Game2048PlayerPage'))
-const SnakePlayerPage = lazy(() => import('./SnakePlayerPage'))
-const CatchPlayerPage = lazy(() => import('./CatchPlayerPage'))
-const ReactionPlayerPage = lazy(() => import('./ReactionPlayerPage'))
-const SimonPlayerPage = lazy(() => import('./SimonPlayerPage'))
-const FlappyPlayerPage = lazy(() => import('./FlappyPlayerPage'))
-const BouncePlayerPage = lazy(() => import('./BouncePlayerPage'))
-const BejeweledPlayerPage = lazy(() => import('./BejeweledPlayerPage'))
-const SpacePlayerPage = lazy(() => import('./SpacePlayerPage'))
-const Connect4PlayerPage = lazy(() => import('./Connect4PlayerPage'))
-const BowlingPlayerPage = lazy(() => import('./BowlingPlayerPage'))
-const SudokuPlayerPage = lazy(() => import('./SudokuPlayerPage'))
-const MinesweeperPlayerPage = lazy(() => import('./MinesweeperPlayerPage'))
-const WordScramblePlayerPage = lazy(() => import('./WordScramblePlayerPage'))
-const RpsPlayerPage = lazy(() => import('./RpsPlayerPage'))
-const ArrowEscapePlayerPage = lazy(() => import('./ArrowEscapePlayerPage'))
-const TetrisPlayerPage = lazy(() => import('./TetrisPlayerPage'))
-const StackPlayerPage = lazy(() => import('./StackPlayerPage'))
-const WhackAMolePlayerPage = lazy(() => import('./WhackAMolePlayerPage'))
-const HanoiPlayerPage = lazy(() => import('./HanoiPlayerPage'))
-const BreakoutPlayerPage = lazy(() => import('./BreakoutPlayerPage'))
-const BubbleShooterPlayerPage = lazy(() => import('./BubbleShooterPlayerPage'))
-const CarLaunchPlayerPage = lazy(() => import('./CarLaunchPlayerPage'))
-const SoundifyPlayerPage = lazy(() => import('./soundifyplayerpage'))
-const StressBusterPlayerPage = lazy(() => import('./frustrationplayerpage'))
-const TicTacToePlayerPage = lazy(() => import('./tictactoeplayer'))
-const SnakeAndLadderPlayerPage = lazy(() => import('./SnakeAndLadderPlayerPage'))
-const LudoPlayerPage = lazy(() => import('./LudoPlayerPage'))
-const CarromPlayerPage = lazy(() => import('./CarromPlayerPage'))
-const TicTacToeMultiplayerPlayerPage = lazy(() => import('./TicTacToeMultiplayerPlayerPage'))
-const ChessPlayerPage = lazy(() => import('./ChessPlayerPage'))
+const CrosswordPlayerPage = lazy(() => import('@games/crossword/playerpage.jsx'))
+const SpinPlayerPage = lazy(() => import('@games/spin/playerpage.jsx'))
+const MemoryPlayerPage = lazy(() => import('@games/memory/playerpage.jsx'))
+const JigsawPlayerPage = lazy(() => import('@games/jigsaw/playerpage.jsx'))
+const WordSearchPlayerPage = lazy(() => import('@games/wordsearch/playerpage.jsx'))
+const PouringPlayerPage = lazy(() => import('@games/pouring/playerpage.jsx'))
+const TyperPlayerPage = lazy(() => import('@games/typer/playerpage.jsx'))
+const MathPlayerPage = lazy(() => import('@games/math/playerpage.jsx'))
+const MazePlayerPage = lazy(() => import('@games/classicmaze/playerpage.jsx'))
+const StickMazePlayerPage = lazy(() => import('@games/stickmaze/playerpage.jsx'))
+const Game2048PlayerPage = lazy(() => import('@games/2048/playerpage.jsx'))
+const SnakePlayerPage = lazy(() => import('@games/snake/playerpage.jsx'))
+const NagarajaPlayerPage = lazy(() => import('@games/nagaraja/playerpage.jsx'))
+const CatchPlayerPage = lazy(() => import('@games/catch/playerpage.jsx'))
+const ReactionPlayerPage = lazy(() => import('@games/reaction/playerpage.jsx'))
+const SimonPlayerPage = lazy(() => import('@games/simon/playerpage.jsx'))
+const FlappyPlayerPage = lazy(() => import('@games/flappy/playerpage.jsx'))
+const BouncePlayerPage = lazy(() => import('@games/bounce/playerpage.jsx'))
+const BejeweledPlayerPage = lazy(() => import('@games/bejeweled/playerpage.jsx'))
+const SpacePlayerPage = lazy(() => import('@games/space/playerpage.jsx'))
+const Connect4PlayerPage = lazy(() => import('@games/connect4/playerpage.jsx'))
+const BowlingPlayerPage = lazy(() => import('@games/bowling/playerpage.jsx'))
+const SudokuPlayerPage = lazy(() => import('@games/sudoku/playerpage.jsx'))
+const MinesweeperPlayerPage = lazy(() => import('@games/minesweeper/playerpage.jsx'))
+const WordScramblePlayerPage = lazy(() => import('@games/wordscramble/playerpage.jsx'))
+const RpsPlayerPage = lazy(() => import('@games/rps/playerpage.jsx'))
+const ArrowEscapePlayerPage = lazy(() => import('@games/arrowescape/playerpage.jsx'))
+const TetrisPlayerPage = lazy(() => import('@games/tetris/playerpage.jsx'))
+const StackPlayerPage = lazy(() => import('@games/stack/playerpage.jsx'))
+const WhackAMolePlayerPage = lazy(() => import('@games/whackamole/playerpage.jsx'))
+const HanoiPlayerPage = lazy(() => import('@games/hanoi/playerpage.jsx'))
+const BreakoutPlayerPage = lazy(() => import('@games/breakout/playerpage.jsx'))
+const BubbleShooterPlayerPage = lazy(() => import('@games/bubbleshooter/playerpage.jsx'))
+const CarLaunchPlayerPage = lazy(() => import('@games/carlaunch/playerpage.jsx'))
+const SoundifyPlayerPage = lazy(() => import('@games/soundify/playerpage.jsx'))
+const StressBusterPlayerPage = lazy(() => import('@games/stressbuster/playerpage.jsx'))
+const TicTacToePlayerPage = lazy(() => import('@games/tictactoe/playerpage.jsx'))
+const SnakeAndLadderPlayerPage = lazy(() => import('@games/snakeandladder/playerpage.jsx'))
+const LudoPlayerPage = lazy(() => import('@games/ludo/playerpage.jsx'))
+const CarromPlayerPage = lazy(() => import('@games/carrom/playerpage.jsx'))
+const TicTacToeMultiplayerPlayerPage = lazy(() => import('@games/tictactoemulti/playerpage.jsx'))
+const ChessPlayerPage = lazy(() => import('@games/chess/playerpage.jsx'))
+const CandyBlastPlayerPage = lazy(() => import('@games/candyblast/playerpage.jsx'))
+const QuizPlayerPage = lazy(() => import('@games/quiz/playerpage.jsx'))
 
-import screwPlayerHtml from './ScrewPlayerPage.html?raw'
-import towerPlayerHtml from './TowerPlayerPage.html?raw'
+import screwPlayerHtml from '@games/screw/ScrewPlayerPage.html?raw'
+import towerPlayerHtml from '@games/tower/TowerPlayerPage.html?raw'
+
 
 const api = axios.create({ baseURL: '/api' })
+
+// Persistent guest device identity — lets guests' high scores / best scores be
+// tracked across plays without forcing login. Stored once per browser.
+function getDeviceId() {
+  try {
+    let id = localStorage.getItem('device_id')
+    if (!id) {
+      id = (crypto.randomUUID && crypto.randomUUID()) || ('d-' + Date.now() + '-' + Math.random().toString(36).slice(2))
+      localStorage.setItem('device_id', id)
+    }
+    return id
+  } catch {
+    return null
+  }
+}
 
 function loadFont(font) {
   if (!font || font === 'DM Sans') return
@@ -182,15 +205,11 @@ const OVERLAY_STYLES = `
   }
 `
 
-function PageLoader({ primaryColor = '#7c6ff7', bg }) {
+function PageLoader({ bg }) {
   return (
     <div style={{ minHeight: '100dvh', background: bg || '#f8f8ff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 20 }}>
-      <div style={{ position: 'relative', width: 56, height: 56 }}>
-        <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: `4px solid ${primaryColor}22`, borderTopColor: primaryColor, animation: 'spin 0.8s linear infinite' }} />
-        <div style={{ position: 'absolute', inset: 8, borderRadius: '50%', border: `3px solid ${primaryColor}33`, borderBottomColor: primaryColor, animation: 'spin 1.2s linear infinite reverse' }} />
-      </div>
-      <p style={{ color: '#888', fontSize: 14, fontFamily: 'DM Sans, sans-serif' }}>Loading your experience...</p>
-      <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+      <LogoLoader size={72} />
+      <p style={{ color: '#888', fontSize: 14, fontFamily: 'DM Sans, sans-serif' }}>Loading your experience…</p>
     </div>
   )
 }
@@ -249,11 +268,7 @@ function SubmittingPopup({ primaryColor, ff }) {
           alignItems: 'center', justifyContent: 'center',
           margin: '0 auto 20px', animation: 'pulse 1.5s ease-in-out infinite'
         }}>
-          <div style={{
-            width: 28, height: 28, border: `3px solid ${primaryColor}30`,
-            borderTopColor: primaryColor, borderRadius: '50%',
-            animation: 'spin 0.8s linear infinite'
-          }} />
+          <LogoLoader size={28} />
         </div>
         <h3 style={{ fontSize: 20, fontWeight: 800, color: '#1a1a2e', marginBottom: 10, lineHeight: 1.3 }}>
           Submitting your progress…
@@ -270,7 +285,7 @@ function SubmittingPopup({ primaryColor, ff }) {
   )
 }
 
-function SubmitModal({ primaryColor, ff, confirmGifUrl, onConfirm, onClose, gameCategory, continueButtonText, continueButtonTextColor, continueButtonBgColor, completionModalEnabled, completionHeadingText, completionSubtext, completionShowConfetti, completionShowProgressBar, completionProgressBarColor, closeButtonText, closeButtonTextColor }) {
+function SubmitModal({ primaryColor, ff, confirmGifUrl, onConfirm, onClose, gameCategory, continueButtonText, continueButtonTextColor, continueButtonBgColor }) {
   return (
     <div style={{
       position: 'fixed', inset: 0, zIndex: 2000,
@@ -291,29 +306,22 @@ function SubmitModal({ primaryColor, ff, confirmGifUrl, onConfirm, onClose, game
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
             <img src={confirmGifUrl} alt="Quiz submitted!" style={{ maxWidth: '100%', maxHeight: 380, width: 'auto', height: 'auto', borderRadius: 16, objectFit: 'contain' }} />
           </div>
-        ) : (completionShowConfetti !== 0 && completionShowConfetti !== false ? (
-          <>
-            <Confetti />
-            <div style={{ width: 56, height: 56, borderRadius: '50%', background: `${primaryColor}15`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', fontFamily: ff, fontSize: 28 }}>✓</div>
-          </>
         ) : (
-          <div style={{ width: 56, height: 56, borderRadius: '50%', background: `${primaryColor}15`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', fontFamily: ff, fontSize: 28 }}>✓</div>
-        ))}
-        <h2 style={{ fontSize: 'clamp(20px,5vw,26px)', fontWeight: 800, color: '#1a1a2e', marginBottom: 10, lineHeight: 1.25 }}>{completionHeadingText || (gameCategory === 'quiz' ? 'Quiz' : gameCategory === 'registration' ? 'Registration' : 'Game') + ' Completed!'}</h2>
-        {completionSubtext ? <p style={{ color: '#666', fontSize: 15, lineHeight: 1.6, marginBottom: 28 }}>{completionSubtext}</p> : null}
-        {(completionShowProgressBar === 1 || completionShowProgressBar === true || completionShowProgressBar === '1') && (
-          <div style={{ height: 5, background: `${completionProgressBarColor || primaryColor}22`, borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
-            <div style={{ height: '100%', background: `linear-gradient(90deg, ${completionProgressBarColor || primaryColor}, ${(completionProgressBarColor || primaryColor)}bb)`, borderRadius: 10, animation: 'redirectBar 3s linear forwards' }} />
-          </div>
+          <div style={{ fontSize: 68, marginBottom: 16, animation: 'bounce 0.6s ease both' }}>🎉</div>
         )}
+        <h2 style={{ fontSize: 'clamp(20px,5vw,26px)', fontWeight: 800, color: '#1a1a2e', marginBottom: 10, lineHeight: 1.25 }}>{gameCategory === 'quiz' ? 'Quiz' : gameCategory === 'registration' ? 'Registration' : 'Game'} Completed!</h2>
+        <p style={{ color: '#666', fontSize: 15, lineHeight: 1.6, marginBottom: 28 }}>Your responses have been recorded.<br />Redirecting you now…</p>
+        <div style={{ height: 5, background: `${primaryColor}22`, borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
+          <div style={{ height: '100%', background: `linear-gradient(90deg, ${primaryColor}, ${primaryColor}bb)`, borderRadius: 10, animation: 'redirectBar 3s linear forwards' }} />
+        </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <button onClick={onConfirm} style={{ background: continueButtonBgColor || `linear-gradient(135deg, ${primaryColor}, ${primaryColor}cc)`, color: continueButtonTextColor || '#fff', border: 'none', borderRadius: 50, padding: '14px 36px', fontSize: 16, fontWeight: 700, cursor: 'pointer', fontFamily: ff, boxShadow: continueButtonBgColor ? '0 8px 28px rgba(0,0,0,0.2)' : `0 8px 28px ${primaryColor}55`, touchAction: 'manipulation' }}>
             {continueButtonText || 'Continue Now →'}
           </button>
-          <button onClick={onClose} style={{ background: 'transparent', color: closeButtonTextColor || '#888', border: '1.5px solid ' + (closeButtonTextColor || '#ddd'), borderRadius: 50, padding: '12px 36px', fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: ff, touchAction: 'manipulation', transition: 'border-color 0.2s, color 0.2s' }}
+          <button onClick={onClose} style={{ background: 'transparent', color: '#888', border: '1.5px solid #ddd', borderRadius: 50, padding: '12px 36px', fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: ff, touchAction: 'manipulation', transition: 'border-color 0.2s, color 0.2s' }}
             onMouseEnter={e => { e.target.style.borderColor = primaryColor; e.target.style.color = primaryColor; }}
-            onMouseLeave={e => { e.target.style.borderColor = closeButtonTextColor || '#ddd'; e.target.style.color = closeButtonTextColor || '#888'; }}>
-            {closeButtonText || 'Close'}
+            onMouseLeave={e => { e.target.style.borderColor = '#ddd'; e.target.style.color = '#888'; }}>
+            Close
           </button>
         </div>
         <style>{`@keyframes redirectBar { from { width: 0% } to { width: 100% } }`}</style>
@@ -326,8 +334,30 @@ function validateField(value, fieldType, isRequired) {
   if (isRequired && !value.trim()) return 'This field is required'
   if (!value.trim()) return ''
   if (fieldType === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Enter a valid email address'
-  if (fieldType === 'phone' && !/^\d{10}$/.test(value)) return 'Enter a valid 10-digit phone number'
+  if (fieldType === 'phone') { const digits = value.replace(/[\s\-()]/g, '').replace(/^\+?91/, ''); if (!/^\d{10}$/.test(digits)) return 'Enter a valid 10-digit phone number' }
   return ''
+}
+
+function isDobLabel(label) {
+  const t = String(label || '').trim().toLowerCase()
+  return /dob|date of birth|birth date|birthday|birth_date/.test(t)
+}
+
+function isAgeLabel(label) {
+  const t = String(label || '').trim().toLowerCase()
+  return /^age$/.test(t) || /\bage\b/.test(t) || /age[\s_]*(in[\s_]*)?years?/.test(t) || /years?[\s_]*old/.test(t)
+}
+
+function calcAge(dob) {
+  if (!dob) return ''
+  const birth = new Date(dob)
+  if (isNaN(birth.getTime())) return ''
+  const today = new Date()
+  let age = today.getFullYear() - birth.getFullYear()
+  const m = today.getMonth() - birth.getMonth()
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--
+  if (age < 0) return ''
+  return String(age)
 }
 
 export default function PlayerPage() {
@@ -344,55 +374,28 @@ export default function PlayerPage() {
   const [sessionToken, setSessionToken] = useState(null)
   const [sessionId,    setSessionId]    = useState(null)
   const [currentQ, setCurrentQ] = useState(0)
+  const [questionPool, setQuestionPool] = useState([])
   const [selectedOpt, setSelectedOpt] = useState(null)
   const [checkedOpts, setCheckedOpts] = useState([])
-  const qImgAnimMap = {
-    floatAnim:     'qImgFloat 3s ease-in-out infinite',
-    breathe:   'qImgBreathe 2.8s ease-in-out infinite',
-    pulse:     'qImgPulse 2.4s ease-in-out infinite',
-    shimmer:   'qImgShimmer 3s ease-in-out infinite',
-    kenburns:  'qImgKenBurns 8s ease-in-out infinite alternate',
-    bounce:    'qImgBounce 1.8s ease-in-out infinite',
-    sway:      'qImgSway 2.5s ease-in-out infinite',
-    wobble:    'qImgWobble 2.2s ease-in-out infinite',
-    swing:     'qImgSwing 2.4s ease-in-out infinite',
-    tada:      'qImgTada 2.6s ease-in-out infinite',
-    heartBeat: 'qImgHeartBeat 1.6s ease-in-out infinite',
-    rotate:    'qImgRotate 6s linear infinite',
-    flash:     'qImgFlash 1.8s ease-in-out infinite',
-    rubberBand:'qImgRubberBand 2s ease-in-out infinite',
-    slideUpDown:'qImgSlideUpDown 3s ease-in-out infinite',
-    zoomInOut: 'qImgZoomInOut 2.4s ease-in-out infinite',
-    fadeInOut: 'qImgFadeInOut 2.6s ease-in-out infinite',
-    wave:      'qImgWave 2.8s ease-in-out infinite',
-    orbit:     'qImgOrbit 4s ease-in-out infinite',
-    glitch:    'qImgGlitch 1.5s ease-in-out infinite',
-    blurBlink: 'qImgBlurBlink 2.2s ease-in-out infinite',
-    skew:      'qImgSkew 2.5s ease-in-out infinite',
-    roll:      'qImgRoll 3s ease-in-out infinite',
-    bounceIn:  'qImgBounceIn 2.2s ease-in-out infinite',
-    jello:     'qImgJello 2.4s ease-in-out infinite'
-  }
   const [selectValue, setSelectValue] = useState('')
   const [shortAnswerText, setShortAnswerText] = useState('')
   const [answered, setAnswered] = useState(false)
+  const [revealedCorrectId, setRevealedCorrectId] = useState(null)
   const [score, setScore] = useState(0)
   const [totalScoreable, setTotalScoreable] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [redirectUrl, setRedirectUrl] = useState(null)
-  const [generatedCode, setGeneratedCode] = useState(null)
-  const [rewardVoucher, setRewardVoucher] = useState(null)
   const [completing, setCompleting] = useState(false)
   const [termsAgreed, setTermsAgreed] = useState(false)
-  const [showTermsModal, setShowTermsModal] = useState(false)
-  const handleTermsClick = () => {
-    if (termsAgreed) setTermsAgreed(false)
-    else setShowTermsModal(true)
-  }
   const [questionKey, setQuestionKey] = useState(0)
   const [playerProfile, setPlayerProfile] = useState(null)
   const [showContinueBtn, setShowContinueBtn] = useState(false)
   const continueTimerRef = useRef(null)
+
+  // Bridge backend-confirmed PromoCoins rewards to the shell wallet.
+  // Captures both axios (api.js interceptor) and raw-fetch game completions
+  // and forwards the award to the parent window / this document.
+  useEffect(() => attachPromoCoinCapture(), [])
 
   // Timer per question
   const [timeLeft, setTimeLeft] = useState(null)
@@ -420,15 +423,18 @@ export default function PlayerPage() {
     return () => clearInterval(questionTimerRef.current)
   }, [currentQ, phase, answered, game?.settings?.time_per_question])
 
+  // The actual question set shown to the player (shuffled + capped per session for quizzes).
+  const questions = questionPool.length ? questionPool : (game?.questions || [])
+
   // Auto-advance when timer hits 0
   useEffect(() => {
     if (timeLeft === 0 && !answered && autoAdvanceRef.current.doAdvance) {
-      const qs = game?.questions?.length || 0
+      const qs = questions.length
       autoAdvanceRef.current.doAdvance(currentQ + 1 >= qs, autoAdvanceRef.current.sessionToken)
     }
   }, [timeLeft, answered, currentQ, game?.questions?.length])
 
-  /* ──────────────────────────────────────────────────────────── Text-to-Speech (translate-then-speak) ──────────────────────────────────────────────────────────── */
+  /* ── Text-to-Speech (translate-then-speak) ── */
   const ttsOpts = (s) => ({
     lang: (s && s.speech_language) || 'en',
     rate: parseFloat(s && s.speech_rate) || 1,
@@ -439,7 +445,7 @@ export default function PlayerPage() {
   useEffect(() => {
     const s = game?.settings
     if (!s?.enable_speech || phase !== 'playing') return
-    const q = game?.questions?.[currentQ]
+    const q = questions[currentQ]
     if (!q) return
     const texts = [q.question_text, ...(q.options || []).map(o => o.option_text).filter(Boolean)]
     tts.speak(texts, ttsOpts(s))
@@ -464,7 +470,7 @@ export default function PlayerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase])
 
-  // ──────────────────────────────────────────────────────────── Preload all media (intro + question/overlay videos) while the form is shown ────────────────────────────────────────────────────────────
+  // ── Preload all media (intro + question/overlay videos) while the form is shown ──
   useEffect(() => {
     if (phase !== 'form') return
     const list = game?.media_list || []
@@ -488,7 +494,7 @@ export default function PlayerPage() {
   // so we explicitly call play() after the user gesture and retry until it starts.
   useEffect(() => {
     if (phase !== 'playing') return
-    const q = game?.questions?.[currentQ]
+    const q = questions[currentQ]
     if (!q?.question_image_url || !isVideoUrl(q.question_image_url)) return
     const el = qImgWrapRef.current?.querySelector('video')
     if (!el) return
@@ -535,15 +541,6 @@ export default function PlayerPage() {
   // Submit modal
   const [showSubmitModal, setShowSubmitModal] = useState(false)
 
-  const handleSubmitModalConfirm = () => {
-    setShowSubmitModal(false)
-    if (redirectUrl) window.location.href = redirectUrl
-  }
-
-  const handleSubmitModalClose = () => {
-    setShowSubmitModal(false)
-  }
-
   // Post-game "save your progress" prompt for guests
   const [showSaveAuth, setShowSaveAuth] = useState(false)
   const [saveClaim, setSaveClaim] = useState(null) // { pc_awarded, score_info }
@@ -555,11 +552,7 @@ export default function PlayerPage() {
   const qImgWrapRef = useRef(null)
   const tyWrapRef = useRef(null)
 
-  const s = game?.settings || {}
-  const isQuiz = game?.category === 'quiz'
-  const completionModalEnabled = isQuiz && s?.show_completion_modal !== 0 && s?.show_completion_modal !== false
-
-  // ──────────────────────────────────────────────────────────── Known field mapping from player profile ────────────────────────────────────────────────────────────
+  // ── Known field mapping from player profile ──────────────────────────────
   const KNOWN_FIELD_MAP = {
     name: ['name','full name','fullname','player name','your name','yourname'],
     email: ['email','email address','emailaddress','e-mail','e mail'],
@@ -603,7 +596,23 @@ export default function PlayerPage() {
         const res = await api.get(playUrl)
         let g = res.data.game
         setGame(g)
-        if (g.redirect_url) setRedirectUrl(g.redirect_url)
+
+        // ── Question pool: shuffle + per-session cutoff (mirrors games/quiz/logic.dart) ──
+        if (g.category === 'quiz' && Array.isArray(g.questions) && g.questions.length) {
+          let pool = [...g.questions]
+          const randomize = g.settings?.randomize_questions === 1 || g.settings?.randomize_questions === '1'
+          if (randomize) {
+            for (let i = pool.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1))
+              ;[pool[i], pool[j]] = [pool[j], pool[i]]
+            }
+          }
+          const perSession = parseInt(g.settings?.questions_per_session, 10) || 0
+          if (perSession > 0 && perSession < pool.length) pool = pool.slice(0, perSession)
+          setQuestionPool(pool)
+        } else {
+          setQuestionPool([])
+        }
         if (g.settings?.font_family) loadFont(g.settings.font_family)
 
         // Chess is a self-contained game (no question bank) — open the chess player directly.
@@ -611,60 +620,17 @@ export default function PlayerPage() {
 
         // Update OG meta tags for social sharing
         if (g.settings?.game_logo_url) {
-          let ogImage = g.settings.game_logo_url
-          if (!/^https?:\/\//i.test(ogImage)) ogImage = window.location.origin + (ogImage.startsWith('/') ? ogImage : '/' + ogImage)
+          const ogImage = g.settings.game_logo_url
           document.querySelectorAll('meta[property="og:image"]').forEach(m => m.remove())
-          document.querySelectorAll('meta[property="og:image:width"]').forEach(m => m.remove())
-          document.querySelectorAll('meta[property="og:image:height"]').forEach(m => m.remove())
           document.querySelectorAll('meta[name="twitter:image"]').forEach(m => m.remove())
           const ogImgTag = document.createElement('meta')
           ogImgTag.setAttribute('property', 'og:image')
           ogImgTag.setAttribute('content', ogImage)
           document.head.appendChild(ogImgTag)
-          const ogWTag = document.createElement('meta')
-          ogWTag.setAttribute('property', 'og:image:width')
-          ogWTag.setAttribute('content', '1200')
-          document.head.appendChild(ogWTag)
-          const ogHTag = document.createElement('meta')
-          ogHTag.setAttribute('property', 'og:image:height')
-          ogHTag.setAttribute('content', '630')
-          document.head.appendChild(ogHTag)
           const twitterImgTag = document.createElement('meta')
           twitterImgTag.setAttribute('name', 'twitter:image')
           twitterImgTag.setAttribute('content', ogImage)
           document.head.appendChild(twitterImgTag)
-          // Detect the logo's real dimensions (handles any orientation) so the
-          // og:image width/height tags are accurate for social previews.
-          const img = new window.Image()
-          img.onload = () => {
-            document.querySelectorAll('meta[property="og:image:width"]').forEach(m => m.remove())
-            document.querySelectorAll('meta[property="og:image:height"]').forEach(m => m.remove())
-            const ogWTag2 = document.createElement('meta')
-            ogWTag2.setAttribute('property', 'og:image:width')
-            ogWTag2.setAttribute('content', String(img.naturalWidth))
-            document.head.appendChild(ogWTag2)
-            const ogHTag2 = document.createElement('meta')
-            ogHTag2.setAttribute('property', 'og:image:height')
-            ogHTag2.setAttribute('content', String(img.naturalHeight))
-            document.head.appendChild(ogHTag2)
-            const twitterWTag2 = document.createElement('meta')
-            twitterWTag2.setAttribute('name', 'twitter:image:width')
-            twitterWTag2.setAttribute('content', String(img.naturalWidth))
-            document.head.appendChild(twitterWTag2)
-            const twitterHTag2 = document.createElement('meta')
-            twitterHTag2.setAttribute('name', 'twitter:image:height')
-            twitterHTag2.setAttribute('content', String(img.naturalHeight))
-            document.head.appendChild(twitterHTag2)
-          }
-          img.src = ogImage
-          const twitterWTag = document.createElement('meta')
-          twitterWTag.setAttribute('name', 'twitter:image:width')
-          twitterWTag.setAttribute('content', '1200')
-          document.head.appendChild(twitterWTag)
-          const twitterHTag = document.createElement('meta')
-          twitterHTag.setAttribute('name', 'twitter:image:height')
-          twitterHTag.setAttribute('content', '630')
-          document.head.appendChild(twitterHTag)
         }
         if (g.name) {
           document.title = g.name
@@ -673,13 +639,6 @@ export default function PlayerPage() {
           ogTitleTag.setAttribute('property', 'og:title')
           ogTitleTag.setAttribute('content', g.name)
           document.head.appendChild(ogTitleTag)
-        }
-        if (window.location.pathname.startsWith('/play/')) {
-          document.querySelectorAll('meta[property="og:url"]').forEach(m => m.remove())
-          const ogUrlTag = document.createElement('meta')
-          ogUrlTag.setAttribute('property', 'og:url')
-          ogUrlTag.setAttribute('content', window.location.origin + window.location.pathname)
-          document.head.appendChild(ogUrlTag)
         }
         if (g.settings?.meta_description) {
           const descTag = document.querySelector('meta[name="description"]') || document.createElement('meta')
@@ -700,7 +659,6 @@ export default function PlayerPage() {
         document.head.appendChild(twitterCardTag)
 
         const canSkipForm = () => {
-          if (g.settings?.terms_enabled) return false
           if (g.game_type === 'promogames') return true
           if (!profile) return false
           const fields = g.formFields || []
@@ -729,17 +687,10 @@ export default function PlayerPage() {
             utm_content: utmContent,
           }
           if (profile) payload.promo_player_id = profile.id
+          const devId = getDeviceId()
+          if (devId) payload.device_id = devId
           const sessRes = await api.post('/play/session/start', payload)
           setSessionToken(sessRes.data.session_token)
-          // Filter questions if backend returned selected_question_ids (randomise + questions_per_session)
-          if (sessRes.data.selected_question_ids && sessRes.data.selected_question_ids.length > 0 && g.questions && g.questions.length > 0) {
-            const selectedIds = sessRes.data.selected_question_ids
-            const filtered = selectedIds.map(id => g.questions.find(q => q.id === id)).filter(Boolean)
-            if (filtered.length > 0) {
-              g.questions = filtered
-              setGame({ ...g })
-            }
-          }
         }
 
         if (g.category === 'crossword') {
@@ -774,7 +725,7 @@ export default function PlayerPage() {
           return
         }
 
-        // ──────────────────────── Generic categories (previously unconditional form blocks) ────────────────────────
+        // ── Generic categories (previously unconditional form blocks) ──
         // Check canSkipForm; if true, start session and jump to the game directly.
         if (canSkipForm()) {
           const init = {}
@@ -845,7 +796,14 @@ export default function PlayerPage() {
   }, [])
 
   const handleFieldChange = (label, value, fieldType, isRequired) => {
-    setFormData(prev => ({ ...prev, [label]: value }))
+    setFormData(prev => {
+      const next = { ...prev, [label]: value }
+      if (isDobLabel(label)) {
+        const ageField = (game?.formFields || []).find(f => isAgeLabel(f.field_label))
+        if (ageField) next[ageField.field_label] = calcAge(value)
+      }
+      return next
+    })
     if (formTouched[label]) {
       setFormErrors(prev => ({ ...prev, [label]: validateField(value, fieldType, isRequired) }))
     }
@@ -856,6 +814,17 @@ export default function PlayerPage() {
     setFormErrors(prev => ({ ...prev, [label]: validateField(value, fieldType, isRequired) }))
   }
 
+  useEffect(() => {
+    const fields = game?.formFields || []
+    const dobField = fields.find(f => isDobLabel(f.field_label))
+    const ageField = fields.find(f => isAgeLabel(f.field_label))
+    if (!dobField || !ageField) return
+    const age = calcAge(formData[dobField.field_label])
+    if (age && formData[ageField.field_label] !== age) {
+      setFormData(prev => ({ ...prev, [ageField.field_label]: age }))
+    }
+  }, [formData, game])
+
   const handleFormSubmit = async (e) => {
     e.preventDefault()
     const errors = {}; let hasErrors = false
@@ -864,15 +833,10 @@ export default function PlayerPage() {
       errors[f.field_label] = err
       if (err) hasErrors = true
     }
+    if (!!s.terms_enabled && !termsAgreed) errors._terms = 'Accept terms & conditions'
     setFormErrors(errors)
     setFormTouched(Object.fromEntries((game.formFields || []).map(f => [f.field_label, true])))
-    if (hasErrors) return
-    const s = game?.settings || {}
-    if (s.terms_enabled && !termsAgreed) {
-      setFormErrors(prev => ({ ...prev, __terms: 'You must accept the terms and conditions' }))
-      return
-    }
-    setFormErrors(prev => { const e = { ...prev }; delete e.__terms; return e })
+    if (hasErrors || errors._terms) return
     setSubmitting(true)
     try {
       const utmSource = searchParams.get('utm_source') || ''
@@ -891,17 +855,10 @@ export default function PlayerPage() {
         utm_content: utmContent,
       }
       if (playerProfile) payload.promo_player_id = playerProfile.id
+      const devId = getDeviceId()
+      if (devId) payload.device_id = devId
       const res = await api.post('/play/session/start', payload)
       setSessionToken(res.data.session_token)
-      // Filter questions if backend returned selected_question_ids (randomise + questions_per_session)
-      if (res.data.selected_question_ids && res.data.selected_question_ids.length > 0 && game.questions && game.questions.length > 0) {
-        const selectedIds = res.data.selected_question_ids
-        const filtered = selectedIds.map(id => game.questions.find(q => q.id === id)).filter(Boolean)
-        if (filtered.length > 0) {
-          const updatedGame = { ...game, questions: filtered }
-          setGame(updatedGame)
-        }
-      }
       if (game.category === 'crossword') {
         setPhase('crossword')
       } else if (game.category === 'spin') {
@@ -924,6 +881,8 @@ export default function PlayerPage() {
         setPhase('2048')
       } else if (game.category === 'snake') {
         setPhase('snake')
+      } else if (game.category === 'nagaraja') {
+        setPhase('nagaraja')
       } else if (game.category === 'catch') {
         setPhase('catch')
       } else if (game.category === 'reaction') {
@@ -931,7 +890,11 @@ export default function PlayerPage() {
       } else if (game.category === 'simon') {
         setPhase('simon')
       } else if (game.category === 'maze') {
-        setPhase('maze')
+        setPhase('stickmaze')
+      } else if (game.category === 'classicmaze') {
+        setPhase('classicmaze')
+      } else if (game.category === 'stickmaze') {
+        setPhase('stickmaze')
       } else if (game.category === 'flappy') {
         setPhase('flappy')
       } else if (game.category === 'bounce') {
@@ -980,6 +943,8 @@ export default function PlayerPage() {
         setPhase('Carrom')
       } else if (game.category === 'tictactoemultiplayer') {
         setPhase('tictactoemultiplayer')
+      } else if (game.category === 'candyblast') {
+        setPhase('candyblast')
       } else if (game.category === 'chess') {
         setPhase('chess')
       } else if (game.category === 'tower') {
@@ -999,12 +964,9 @@ export default function PlayerPage() {
     if (completingRef.current) return
     completingRef.current = true
     setCompleting(true)
-    setPhase('thankyou')
     try {
       const res = await api.post('/play/session/complete', { session_token: token })
       setRedirectUrl(res.data.redirect_url)
-      setGeneratedCode(res.data.generated_code || null)
-      setRewardVoucher(res.data.reward_voucher || null)
       const sess = res.data.session
       if (sess) {
         setScore(sess.score || 0)
@@ -1045,8 +1007,7 @@ export default function PlayerPage() {
       setTotalScoreable(data.session.total_scoreable || 0)
     }
     setRedirectUrl(data?.redirect_url || null)
-    setGeneratedCode(data?.generated_code || null)
-    setRewardVoucher(data?.reward_voucher || null)
+    if (game?.game_type === 'promogames') return
     setPhase('thankyou')
   }, [game, playerProfile])
 
@@ -1077,18 +1038,16 @@ export default function PlayerPage() {
   // Auto-pop the centered login card for guests when they finish a game
   useEffect(() => {
     if (phase !== 'thankyou') return
-    if (game?.category === 'quiz') return
-    if (!(localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken'))) {
+    if (game?.force_login !== false && !(localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken'))) {
       setShowSaveAuth(true)
     }
   }, [phase])
 
-  // Safety net #2: fire on ANY successful session/complete through axios ────────────────────────
+  // Safety net #2: fire on ANY successful session/complete through axios —
   // covers games whose own result screens bypass the thankyou phase
   useEffect(() => {
     const onDone = () => {
-      if (game?.category === 'quiz') return
-      if (!(localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken'))) {
+      if (game?.force_login !== false && !(localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken'))) {
         setShowSaveAuth(true)
       }
     }
@@ -1106,6 +1065,7 @@ export default function PlayerPage() {
       setSelectValue('')
       setShortAnswerText('')
       setAnswered(false)
+      setRevealedCorrectId(null)
       setQuestionKey(k => k + 1)
     }
   }, [completeSession])
@@ -1117,10 +1077,10 @@ export default function PlayerPage() {
   if (continueTimerRef.current) clearTimeout(continueTimerRef.current)
   setShowContinueBtn(false)
   
-  const isLastQ = currentQ + 1 >= game.questions.length
+  const isLastQ = currentQ + 1 >= questions.length
   const token = sessionToken
   doAdvance(isLastQ, token)
-}, [currentQ, game, sessionToken, doAdvance])
+}, [currentQ, game, sessionToken, doAdvance, questions])
 
   const startOverlayFlyOut = useCallback(() => {
     if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current)
@@ -1149,14 +1109,26 @@ export default function PlayerPage() {
   const videoEl = qImgWrapRef.current?.querySelector('video')
   if (videoEl) { try { videoEl.muted = true; videoEl.pause() } catch {} }
 
-  const question = game.questions[currentQ]
-  const isCorrect = question.question_type === 'right_wrong' ? !!opt.is_correct : null
-  const isLastQ = currentQ + 1 >= game.questions.length
+  const question = questions[currentQ]
+  const isLastQ = currentQ + 1 >= questions.length
   const soundMap = game.soundMap || {}
   const settingsObj = game.settings || {}
 
+  // Correctness is decided by the server, never by the client payload.
+  let serverCorrect = false
+  let correctOptionId = null
+  try {
+    const ans = await api.post('/play/session/answer', {
+      session_token: token, question_id: question.id,
+      option_id: opt.id, question_type: question.question_type
+    })
+    serverCorrect = ans.data?.is_correct === true
+    correctOptionId = ans.data?.correct_option_id ?? null
+  } catch {}
+  setRevealedCorrectId(correctOptionId)
+
   if (question.question_type === 'right_wrong') {
-    if (isCorrect) {
+    if (serverCorrect) {
       playSound(resolveSound(settingsObj.sound_correct_id, soundMap))
       setScore(s => s + 1)
     } else {
@@ -1166,14 +1138,7 @@ export default function PlayerPage() {
     playSound(resolveSound(question.sound_neutral_id, soundMap))
   }
 
-  try {
-    await api.post('/play/session/answer', {
-      session_token: token, question_id: question.id,
-      option_id: opt.id, is_correct: isCorrect, question_type: question.question_type
-    })
-  } catch {}
-
-  // ──────────── Overlay or advance ────────────
+  // ── Overlay or advance ──
   if (opt.option_overlay_image_url) {
     const tpl = s.templateConfig || {}
     const animIn = tpl.anim_overlay_in || question.overlay_animation_in || 'flyFromBottom'
@@ -1198,7 +1163,7 @@ export default function PlayerPage() {
       }, 620)
     }, 1200)
   } else {
-    // ──────────── NEW: Check if registration game and show Continue button ────────────
+    // ── NEW: Check if registration game and show Continue button ──
     const isRegistrationGame = game.category === 'registration'
     const idleTime = (question.overlay_idle_time ?? 3) * 1000
     
@@ -1217,7 +1182,7 @@ export default function PlayerPage() {
   }
 }
 
-  // ──────────── Checkbox (multi-select, opinion-only: capture chosen set) ────────────
+  // ── Checkbox (multi-select, opinion-only: capture chosen set) ──
   const handleCheckboxToggle = (opt) => {
     if (answered) return
     setCheckedOpts(prev => prev.some(o => o.id === opt.id) ? prev.filter(o => o.id !== opt.id) : [...prev, opt])
@@ -1226,8 +1191,8 @@ export default function PlayerPage() {
     if (answered || checkedOpts.length === 0) return
     tts.cancel()
     setAnswered(true)
-    const question = game.questions[currentQ]
-    const isLastQ = currentQ + 1 >= game.questions.length
+    const question = questions[currentQ]
+    const isLastQ = currentQ + 1 >= questions.length
     try {
       await api.post('/play/session/answer', {
         session_token: token, question_id: question.id,
@@ -1237,13 +1202,13 @@ export default function PlayerPage() {
     setTimeout(() => doAdvance(isLastQ, token), 1200)
   }
 
-  // ──────────── Select (dropdown, opinion-only: capture chosen option) ────────────
+  // ── Select (dropdown, opinion-only: capture chosen option) ──
   const handleSelectSubmit = async (token) => {
     if (answered || !selectValue) return
     tts.cancel()
     setAnswered(true)
-    const question = game.questions[currentQ]
-    const isLastQ = currentQ + 1 >= game.questions.length
+    const question = questions[currentQ]
+    const isLastQ = currentQ + 1 >= questions.length
     const opt = (question.options || []).find(o => String(o.id) === String(selectValue))
     try {
       await api.post('/play/session/answer', {
@@ -1259,35 +1224,30 @@ export default function PlayerPage() {
     tts.cancel()
     setAnswered(true)
 
-    const question = game.questions[currentQ]
-    const isLastQ = currentQ + 1 >= game.questions.length
+    const question = questions[currentQ]
+    const isLastQ = currentQ + 1 >= questions.length
     const soundMap = game.soundMap || {}
     const settingsObj = game.settings || {}
     const playerAnswer = shortAnswerText.trim()
 
-    // Compare answer
-    let isCorrect = false
-    if (question.answer_is_number) {
-      isCorrect = parseFloat(playerAnswer) === parseFloat(question.answer_text)
-    } else {
-      isCorrect = playerAnswer.toLowerCase() === (question.answer_text || '').toLowerCase()
-    }
-
     playSound(resolveSound(question.sound_neutral_id, soundMap))
 
     try {
-      await api.post('/play/session/answer', {
+      const ans = await api.post('/play/session/answer', {
         session_token: sessionToken, question_id: question.id,
-        option_id: null, is_correct: isCorrect, question_type: question.question_type,
+        option_id: null, question_type: question.question_type,
         answer_text: playerAnswer
       })
+      if (ans.data?.is_correct) setScore(s => s + 1)
     } catch {}
 
-    setTimeout(() => doAdvance(isLastQ, sessionToken), 1200)    }
+    setTimeout(() => doAdvance(isLastQ, sessionToken), 1200)
+  }
 
-    const tpl = s.templateConfig || {}
-    const primaryColor = s.primary_color || tpl.primary_color || '#7c6ff7'
-    const fontFamily = s.font_family || tpl.font_family || 'DM Sans'
+  const s = game?.settings || {}
+  const tpl = s.templateConfig || {}
+  const primaryColor = s.primary_color || tpl.primary_color || '#7c6ff7'
+  const fontFamily = s.font_family || tpl.font_family || 'DM Sans'
   const optionTextColor = tpl.option_text_color || '#ffffff'
   const optionBgColor = tpl.option_color || '#1a1a2e'
   const optionBorderColor = tpl.border_color || 'transparent'
@@ -1300,7 +1260,7 @@ export default function PlayerPage() {
     return { background: solidColor || '#f4f4ff' }
   }
 
-  // ──────────── CHANGE: getOptionStyle now accepts selectedOpt as param for wrong-answer correct reveal ────────────
+  // ── CHANGE: getOptionStyle now accepts selectedOpt as param for wrong-answer correct reveal ──
   const getOptionStyle = (opt, question, currentSelectedOpt) => {
     if (!answered) return { bg: opt.option_color || optionBgColor, text: opt.option_text_color || optionTextColor, border: `2px solid ${optionBorderColor}`, shadow: '0 2px 8px rgba(0,0,0,0.1)', opacity: 1, scale: 'scale(1)' }
 
@@ -1308,14 +1268,14 @@ export default function PlayerPage() {
     const isSelected = currentSelectedOpt?.id === opt.id
 
     if (isRightWrong) {
-      if (opt.is_correct) {
-        // Always show correct option green
+      if (revealedCorrectId != null && String(opt.id) === String(revealedCorrectId)) {
+        // Always show correct option green — even when wrong answer selected
         return { bg: '#22c55e', text: '#fff', border: '2px solid #16a34a', shadow: '0 4px 20px rgba(34,197,94,0.45)', opacity: 1, scale: 'scale(1)' }
       } else if (isSelected) {
-        // The wrong option the user picked
+        // The wrong option the user picked — show red
         return { bg: '#ef4444', text: '#fff', border: '2px solid #dc2626', shadow: '0 4px 20px rgba(239,68,68,0.45)', opacity: 1, scale: 'scale(0.97)' }
       } else {
-        // Other wrong options
+        // Other wrong options — dimmed red
         return { bg: '#ef4444', text: '#fff', border: '2px solid #dc2626', shadow: 'none', opacity: 0.45, scale: 'scale(0.97)' }
       }
     } else {
@@ -1331,7 +1291,6 @@ export default function PlayerPage() {
   if (continueTimerRef.current) clearTimeout(continueTimerRef.current)
 }, [])
 
-  if (!game) return <PageLoader primaryColor={primaryColor} />
   if (phase === 'loading') return <PageLoader primaryColor={primaryColor} />
 
   if (phase === 'already_played') {
@@ -1349,8 +1308,6 @@ export default function PlayerPage() {
     )
   }
 
-  if (phase === 'loading') return <PageLoader primaryColor={primaryColor} />
-
   if (phase === 'error') return (
     <div style={{ minHeight: '100dvh', background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, textAlign: 'center', padding: 32, fontFamily: ff }}>
       <div style={{ fontSize: 56 }}>{errorMsg.toLowerCase().includes('inactive') ? '⏸️' : '😕'}</div>
@@ -1360,7 +1317,7 @@ export default function PlayerPage() {
     </div>
   )
 
-  /* ──────────── INTRO VIDEO ──────────── */
+  /* ── INTRO VIDEO ── */
   if (phase === 'intro') {
     const tpl = s.templateConfig || {}
     const nextText = tpl.next_button_text || s.next_button_text || 'Next →'
@@ -1382,7 +1339,7 @@ export default function PlayerPage() {
     )
   }
 
-  /* ──────────── FORM ──────────── */
+  /* ── FORM ── */
   if (phase === 'form') {
     const bgStyle = getPageBg(null, s.bg_image_url, s.bg_color || '#f4f4ff')
     const hasBgImg = !!s.bg_image_url
@@ -1431,567 +1388,99 @@ export default function PlayerPage() {
                     {f.field_label} {f.is_required ? <span style={{ color: '#ef4444' }}>*</span> : ''}
                     {fromProfile && <span style={{ marginLeft: 6, fontSize: 10, color: '#22c55e', fontWeight: 600 }}>✓ from profile</span>}
                   </label>
-                  {f.field_type === 'select' ? (
-                    <select id={fieldId} name={fieldId} value={val}
-                      disabled={fromProfile}
-                      onChange={e => { handleFieldChange(f.field_label, e.target.value, f.field_type, f.is_required); handleFieldBlur(f.field_label, e.target.value, f.field_type, f.is_required) }}
-                      style={{ ...inputStyle, opacity: fromProfile ? 0.7 : 1 }}>
-                      <option value="">Select an option</option>
-                      {(f.field_options || []).map((opt, oi) => (
-                        <option key={oi} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  ) : f.field_type === 'textarea' ? (
+                  {f.field_type === 'textarea' ? (
                     <textarea id={fieldId} name={fieldId} rows={3} value={val}
                       onChange={e => handleFieldChange(f.field_label, e.target.value, f.field_type, f.is_required)}
                       onBlur={e => handleFieldBlur(f.field_label, e.target.value, f.field_type, f.is_required)}
                       style={{ ...inputStyle, resize: 'vertical' }} />
                   ) : (
                     <input id={fieldId} name={fieldId}
-                      type={f.field_type === 'phone' ? 'tel' : f.field_type === 'email' ? 'email' : f.field_type === 'number' ? 'number' : 'text'}
-                      maxLength={f.field_type === 'phone' ? 10 : undefined}
-                      inputMode={f.field_type === 'phone' ? 'numeric' : undefined}
-                      pattern={f.field_type === 'phone' ? '[0-9]*' : undefined}
+                       type={f.field_type === 'phone' ? 'tel' : f.field_type === 'email' ? 'email' : f.field_type === 'number' ? 'number' : f.field_type === 'date' ? 'date' : 'text'}
                       value={val}
-                      disabled={fromProfile}
+                      disabled={fromProfile || (isAgeLabel(f.field_label) && (game.formFields || []).some(x => isDobLabel(x.field_label)))}
                       onChange={e => handleFieldChange(f.field_label, e.target.value, f.field_type, f.is_required)}
                       onBlur={e => handleFieldBlur(f.field_label, e.target.value, f.field_type, f.is_required)}
-                      style={{ ...inputStyle, opacity: fromProfile ? 0.7 : 1 }} />
+                      style={{ ...inputStyle, opacity: (fromProfile || (isAgeLabel(f.field_label) && (game.formFields || []).some(x => isDobLabel(x.field_label)))) ? 0.7 : 1 }} />
                   )}
                   <div style={{ height: 20, marginTop: 3 }}>
-                    {hasErr && <span style={{ fontSize: 12, color: '#ef4444', fontWeight: 600 }}>{err}</span>}
+                    {hasErr && <span style={{ fontSize: 12, color: '#ef4444', fontWeight: 600 }}>⚠ {err}</span>}
                   </div>
                 </div>
               )
             })}
 
-            {!!s.terms_enabled && (
-              <div style={{ marginBottom: 16, marginTop: 4 }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                  <div onClick={handleTermsClick} style={{ width: 22, height: 22, flexShrink: 0, marginTop: 2, border: `2px solid ${termsAgreed ? primaryColor : (formErrors.__terms ? '#ef4444' : '#ccc')}`, borderRadius: 5, background: termsAgreed ? primaryColor : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s' }}>
-                    {termsAgreed && <span style={{ color: '#fff', fontSize: 12, fontWeight: 700 }}>✓</span>}
-                  </div>
-                  <span onClick={handleTermsClick} style={{ fontSize: 13, color: hasBgImg ? 'rgba(255,255,255,0.85)' : '#555', lineHeight: 1.5, cursor: 'pointer' }}>
-                    I agree to the{' '}
-                    {s.terms_url ? <a href={s.terms_url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ color: primaryColor, fontWeight: 600, textDecoration: 'underline' }}>{s.terms_text || 'Terms & Conditions'}</a> : <span style={{ color: primaryColor, fontWeight: 600 }}>{s.terms_text || 'Terms & Conditions'}</span>}
-                    {s.terms_content && <span style={{ display: 'block', fontSize: 11, textDecoration: 'underline' }}>View terms</span>}
-                  </span>
+            {!!s.terms_enabled && (s.terms_text || s.terms_url) && (
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 16, marginTop: 4 }}>
+                <div onClick={() => setTermsAgreed(!termsAgreed)} style={{ width: 22, height: 22, flexShrink: 0, marginTop: 2, border: `2px solid ${termsAgreed ? primaryColor : '#ccc'}`, borderRadius: 5, background: termsAgreed ? primaryColor : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s' }}>
+                  {termsAgreed && <span style={{ color: '#fff', fontSize: 12, fontWeight: 700 }}>✓</span>}
                 </div>
-                {formErrors.__terms && <span style={{ fontSize: 12, color: '#ef4444', fontWeight: 600, display: 'block', marginTop: 4, marginLeft: 32 }}>⚠ {formErrors.__terms}</span>}
+                <span style={{ fontSize: 13, color: hasBgImg ? 'rgba(255,255,255,0.85)' : '#555', lineHeight: 1.5 }}>
+                  I agree to the{' '}
+                  {s.terms_url ? <a href={s.terms_url} target="_blank" rel="noopener noreferrer" style={{ color: primaryColor, fontWeight: 600, textDecoration: 'underline' }}>{s.terms_text || 'Terms & Conditions'}</a> : <span style={{ color: primaryColor, fontWeight: 600 }}>{s.terms_text || 'Terms & Conditions'}</span>}
+                </span>
               </div>
             )}
+            {formErrors._terms && <div style={{ fontSize: 12, color: '#ef4444', fontWeight: 600, marginBottom: 8 }}>⚠ {formErrors._terms}</div>}
 
-            <button type="submit" disabled={submitting || (!!s.terms_enabled && !termsAgreed)} style={{ width: '100%', background: s.start_button_bg_color || 'linear-gradient(135deg, #7c6ff7, #6d28d9)', color: s.start_button_text_color || '#fff', border: 'none', borderRadius: 12, padding: '15px', fontSize: 16, fontWeight: 700, cursor: 'pointer', marginTop: 8, fontFamily: ff }}>
+            <button type="submit" disabled={submitting || (!!s.terms_enabled && !termsAgreed)} style={{ width: '100%', background: s.start_button_bg_color || `linear-gradient(135deg, ${primaryColor}, ${primaryColor}cc)`, color: s.start_button_text_color || '#fff', border: 'none', borderRadius: 12, padding: '15px', fontSize: 16, fontWeight: 700, cursor: submitting || (!!s.terms_enabled && !termsAgreed) ? 'not-allowed' : 'pointer', marginTop: 8, opacity: (submitting || (!!s.terms_enabled && !termsAgreed)) ? 0.5 : 1, fontFamily: ff, boxShadow: s.start_button_bg_color ? '0 6px 20px rgba(0,0,0,0.15)' : `0 6px 20px ${primaryColor}44`, transition: 'all 0.2s', touchAction: 'manipulation' }}>
               {submitting ? (
-                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}><span style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.7s linear infinite', display: 'inline-block' }} /> Starting...</span>
-              ) : (
-                s.start_button_text || 'Start ' + (game.category === 'quiz' ? 'Quiz' : game.category === 'registration' ? 'Registration' : 'Survey')
-              )}
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+                  <span style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.7s linear infinite', display: 'inline-block' }} />Starting…
+                </span>
+                ) : s.start_button_text || `Start ${game.category === 'quiz' ? 'Quiz' : game.category === 'registration' ? 'Registration' : 'Survey'} →`}
             </button>
           </form>
         </div>
-        {showTermsModal && (
-          <div onClick={e => { if (e.target === e.currentTarget) setShowTermsModal(false) }} style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: ff }}>
-              <div style={{ width: '100%', maxWidth: 440, maxHeight: '85dvh', display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 20, overflow: 'hidden', boxShadow: '0 24px 64px rgba(0,0,0,0.3)', animation: 'slideUp 0.2s ease' }}>
-                <div style={{ padding: '20px 22px 14px', borderBottom: '1px solid #eee' }}>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: '#1a1a2e' }}>📜 {s.terms_text || 'Terms & Conditions'}</div>
-                </div>
-                <div style={{ padding: '18px 22px', overflowY: 'auto', fontSize: 14, lineHeight: 1.7, color: '#444', whiteSpace: 'pre-wrap' }}>
-                  {s.terms_content || 'No terms text has been provided.'}
-                  {s.terms_url && <div style={{ marginTop: 14 }}><a href={s.terms_url} target="_blank" rel="noopener noreferrer" style={{ color: primaryColor, fontWeight: 600 }}>Read full terms online ↗</a></div>}
-                </div>
-                <div style={{ padding: '14px 22px 20px', display: 'flex', gap: 10, borderTop: '1px solid #eee' }}>
-                  <button onClick={() => { setTermsAgreed(false); setShowTermsModal(false) }} style={{ flex: 1, background: '#f1f1f7', color: '#555', border: 'none', borderRadius: 12, padding: '13px', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
-                  <button onClick={() => { setTermsAgreed(true); setShowTermsModal(false); setFormErrors(prev => { const e = { ...prev }; delete e.__terms; return e }) }} style={{ flex: 1, background: primaryColor, color: '#fff', border: 'none', borderRadius: 12, padding: '13px', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>Agree</button>
-                </div>
-            </div>
-          </div>
-        )}
         <style>{OVERLAY_STYLES}</style>
       </div>
     )
   }
 
-  /* ──────────── PLAYING ──────────── */
+  /* ── PLAYING ── */
   if (phase === 'playing') {
-    const question = game.questions[currentQ]
-    if (!question || !game.questions.length) {
-      return (
-        <div style={{ minHeight:'100dvh', display:'flex', alignItems:'center', justifyContent:'center', background:'#f4f4ff', fontFamily:'DM Sans, sans-serif' }}>
-          <div style={{ textAlign:'center', padding:40 }}>
-            <div style={{ fontSize:48, marginBottom:12 }}>😕</div>
-            <h2 style={{ color:'#1a1a2e', fontSize:22, marginBottom:8 }}>No questions available</h2>
-            <p style={{ color:'#666', fontSize:14 }}>This game doesn't have any questions configured.</p>
-          </div>
-        </div>
-      )
-    }
-    const progress = (currentQ / game.questions.length) * 100
-    const qBg = question.question_bg_image_url
-    const gameBg = s.bg_image_url
-    const bgStyle = getPageBg(qBg, gameBg, s.bg_color || '#f4f4ff')
-    const hasBgImage = !!(qBg || gameBg)
-    const isOverlayActive = overlayState !== 'hidden'
-
-    const qImgAnimKey = question.question_image_animation || 'floatAnim'
-
-    const getOverlayImgStyle = () => {
-      if (!overlayData) return {}
-      if (overlayState === 'flyingIn') return { animation: `${overlayData.animIn} 0.6s cubic-bezier(0.34,1.3,0.64,1) forwards` }
-      if (overlayState === 'visible') return { transform: 'translateY(0) translateX(0) scale(1)', opacity: 1 }
-      if (overlayState === 'flyingOut') return { animation: `${overlayData.animOut} 0.5s cubic-bezier(0.55,0,0.85,0.36) forwards` }
-      return { opacity: 0 }
-    }
-
     return (
-      /*
-        OUTER SHELL — locks to full device screen height on every phone/tablet/desktop.
-        Nothing can push outside this box.
-      */
-      <>
-        {false && <SubmittingPopup primaryColor={primaryColor} ff={ff} />}
-        <div style={{
-        height: '100dvh',
-        maxHeight: '100dvh',
-        overflow: 'hidden',
-        ...bgStyle,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        fontFamily: ff,
-        position: 'relative',
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-        paddingLeft: 'env(safe-area-inset-left)',
-        paddingRight: 'env(safe-area-inset-right)',
-        boxSizing: 'border-box',
-      }}>
-
-        {/* ──────────── Question background video (if qBg is a video, replaces CSS bg) ──────────── */}
-        {qBg && isVideoUrl(qBg) && (
-          <video
-            src={qBg}
-            autoPlay muted loop playsInline
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
-          />
-        )}
-
-        {/* ──────────── OVERLAY ──────────── covers entire screen, image shown fully without cropping ──────────── */}
-        {isOverlayActive && overlayData && (
-          <div style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1000,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'rgba(0,0,0,0.82)',
-            backdropFilter: 'blur(6px)',
-            WebkitBackdropFilter: 'blur(6px)',
-          }}>
-            {/*
-              Image: width+height both 100% of viewport, object-fit:contain
-              ensures full image is always visible regardless of its aspect ratio or screen size
-            */}
-            {renderMedia(overlayData.src, {
-              width: '100vw',
-              height: '100dvh',
-              objectFit: 'contain',
-              display: 'block',
-              ...getOverlayImgStyle()
-            }, { autoPlay: true, muted: false, loop: false, controls: false })}
-            {showNextBtn && (
-              <button
-                onClick={() => flyOutRef.current?.()}
-                style={{
-                  position: 'absolute',
-                  bottom: 'calc(env(safe-area-inset-bottom) + 32px)',
-                  zIndex: 1001,
-                  background: s.next_button_bg_color || `linear-gradient(135deg, ${primaryColor}, ${primaryColor}cc)`,
-                  color: s.next_button_text_color || '#fff',
-                  border: 'none',
-                  borderRadius: 50,
-                  padding: '16px 44px',
-                  fontSize: 18,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  fontFamily: ff,
-                  boxShadow: s.next_button_bg_color ? '0 12px 40px rgba(0,0,0,0.2)' : `0 12px 40px ${primaryColor}88`,
-                  animation: 'nextBtnIn 0.4s cubic-bezier(0.34,1.56,0.64,1) forwards',
-                  letterSpacing: '0.02em',
-                  minWidth: 160,
-                  minHeight: 54,
-                  touchAction: 'manipulation',
-                }}>
-                {s.next_button_text || 'Next →'}
-              </button>
-            )}
-          </div>
-        )}
-
-        {/*
-          CONTENT COLUMN — fills all available height between safe-area paddings.
-          maxWidth caps it on tablets/desktops while phones use full width.
-        */}
-        <div style={{
-          width: '100%',
-          maxWidth: 520,
-          flex: 1,
-          minHeight: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          boxSizing: 'border-box',
-          padding: '0 14px',
-        }}>
-
-          {/* ──────────── Progress bar ──────────── fixed height, never shrinks ──────────── */}
-          {(s.show_progress === 1 || s.show_progress === true || s.show_progress === '1') && (
-            <div style={{ flexShrink: 0, paddingTop: 12, paddingBottom: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 12, color: hasBgImage ? 'rgba(255,255,255,0.92)' : '#64748b', fontWeight: 600, letterSpacing: '0.01em' }}>
-                <span>Question {currentQ + 1} of {game.questions.length}</span>
-                <div style={{ display:'flex', gap:12, alignItems:'center' }}>
-                  {timeLeft !== null && !answered && (
-                    <span style={{ color: timeLeft <= 5 ? '#ef4444' : (hasBgImage ? 'rgba(255,255,255,0.9)' : '#888'), fontWeight:700 }}>
-                      {timeLeft}s
-                    </span>
-                  )}
-                  <span style={{ fontWeight: 700 }}>{Math.round(progress)}%</span>
-                </div>
-              </div>
-              <div style={{ height: 6, background: hasBgImage ? 'rgba(255,255,255,0.22)' : '#e8edf7', borderRadius: 999, overflow: 'hidden', boxShadow: hasBgImage ? 'inset 0 1px 2px rgba(0,0,0,0.12)' : 'inset 0 1px 2px rgba(15,23,42,0.06)' }}>
-                <div style={{ height: '100%', width: `${progress}%`, background: `linear-gradient(90deg, ${primaryColor}, ${primaryColor}cc)`, borderRadius: 999, transition: 'width 0.45s ease', boxShadow: `0 0 12px ${primaryColor}55` }} />
-              </div>
-            </div>
-          )}
-
-          {/*
-            Question card: auto-height, vertically centered, scrolls internally if content is too tall.
-          */}
-          <div
-            key={questionKey}
-            style={{
-              flex: '0 1 auto',
-              maxHeight: '100%',
-              width: '100%',
-              minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              background: hasBgImage ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.97)',
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
-              borderRadius: 22,
-              border: hasBgImage ? '1px solid rgba(255,255,255,0.28)' : '1px solid rgba(15,23,42,0.08)',
-              boxShadow: hasBgImage ? '0 12px 36px rgba(0,0,0,0.28)' : '0 12px 32px rgba(15,23,42,0.10)',
-              overflowX: 'hidden',
-              overflowY: 'auto',
-              boxSizing: 'border-box',
-            }}>
-
-            {/*
-              IMAGE SECTION — flex:1 with minHeight:0 so it takes up free space above the options.
-              Question media: constrained height so the image/video stays visible without pushing controls off-screen.
-            */}
-            {(() => {
-              const idleAnimDef = qImgAnimMap[qImgAnimKey] || qImgAnimMap.floatAnim
-              const entranceAnim = inAnim(tpl.anim_question_in || 'floatIn', 0.5)
-              const combinedAnim = idleAnimDef
-                ? `${entranceAnim}, ${idleAnimDef}`
-                : entranceAnim
-              return (
-                <div ref={qImgWrapRef} style={{
-                  flex: '0 0 auto',
-                  width: '100%',
-                  maxHeight: '40dvh',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '14px 14px 0',
-                  background: hasBgImage ? 'rgba(0,0,0,0.10)' : 'rgba(0,0,0,0.03)',
-                  overflow: 'hidden',
-                  position: 'relative',
-                  boxSizing: 'border-box',
-                }}>
-                  {renderMedia(question.question_image_url, {
-                    /*
-                      width:100% fills horizontally, height:100% fills vertically (within the flex container),
-                      object-fit:contain ensures the full image is always visible — no cropping ever.
-                      This works on any screen size automatically.
-                    */
-                    width: '100%',
-                      // Keep full media visible within the available height.
-                    borderRadius: 10,
-                    animation: combinedAnim,
-                    transformOrigin: 'center center',
-                  }, {
-                    autoPlay: true, muted: false, loop: false, playsInline: true,
-                    onTimeUpdate: (e) => {
-                      const v = e.currentTarget
-                      // Freeze on the frame at the 7-second mark.
-                      if (v.currentTime >= 7) {
-                        try { v.pause() } catch {}
-                      }
-                    }
-                  })}
-                  {Boolean(game?.settings?.enable_mascot) && (
-                    <img
-                      src="/mascot.png.png"
-                      alt="Mascot"
-                      style={{
-                        position: 'absolute',
-                        right: 10,
-                        bottom: 10,
-                        width: 64,
-                        height: 'auto',
-                        zIndex: 5,
-                        pointerEvents: 'none',
-                        filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.25))',
-                        animation: 'mascotFloat 3s ease-in-out infinite',
-                      }}
-                    />
-                  )}
-                </div>
-              )
-            })()}
-
-            {/*
-              BOTTOM SECTION — question text + options. flexShrink:0 so it never gets squished.
-              Options use flex:1 with justifyContent:space-evenly to spread across available height.
-            */}
-            <div style={{
-              flexShrink: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              padding: '12px 14px 14px',
-            }}>
-            {/*
-              Question text and answer controls.
-            */}
-              {/* CHANGE: game logo in questions page — kept hidden, uncomment to show */}
-              {/*
-              {gameLogo && (
-                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
-              padding: '14px 16px 16px',
-              gap: 12,
-              )}
-              */}
-
-              {/* Question text */}
-              <h2 style={{
-                color: hasBgImage ? '#fff' : (question.question_color || '#1a1a2e'),
-                fontSize: 'clamp(13px,3.8vw,18px)',
-                lineHeight: 1.4,
-                textAlign: 'center',
-                fontFamily: ff,
-                margin: 0,
-                textShadow: hasBgImage ? '0 1px 4px rgba(0,0,0,0.4)' : 'none',
-                fontWeight: 700,
-                animation: 'questionEnter 0.45s 0.1s both ease',
-              }}>
-                {question.question_text}
-              </h2>
-
-              {/* Options */}
-                {question.question_type === 'select' ? (
-                  <div style={{ display:'flex', flexDirection:'column', gap:10, alignItems:'center', marginTop:12 }}>
-                    <select
-                      disabled={answered}
-                      value={selectValue}
-                      onChange={e => setSelectValue(e.target.value)}
-                      style={{
-                        width: '100%', maxWidth: 420, padding: '14px 18px', borderRadius: 14,
-                        border: `2px solid ${primaryColor}40`, background: 'rgba(255,255,255,0.95)',
-                        textAlign: 'center', fontFamily: ff, outline: 'none',
-                      }}>
-                      <option value="">Select an option</option>
-                      {(question.options || []).map(o => (
-                        <option key={o.id} value={o.id}>{o.option_text}</option>
-                      ))}
-                    </select>
-                    {!answered && (
-                      <button onClick={() => handleSelectSubmit(sessionToken)}
-                        disabled={!selectValue}
-                        style={{
-                          padding: '14px 24px', borderRadius: 14, border: 'none',
-                          background: selectValue ? `linear-gradient(135deg, ${primaryColor}, ${primaryColor}cc)` : '#ccc',
-                          color: '#fff', fontSize: 16, fontWeight: 700, cursor: selectValue ? 'pointer' : 'not-allowed', fontFamily: ff,
-                        }}>
-                        Submit
-                      </button>
-                    )}
-                    {null}
-                  </div>
-                ) : question.question_type === 'checkbox' ? (
-                  <div style={{ display:'flex', flexDirection:'column', gap:8, marginTop:12 }}>
-                    {(question.options || []).map(opt => {
-                      const checked = checkedOpts.some(o => o.id === opt.id)
-                      return (
-                        <button key={opt.id} onClick={() => handleCheckboxToggle(opt)}
-                          disabled={answered}
-                          style={{
-                            display:'flex', alignItems:'center', gap:12, textAlign:'left',
-                            background: checked ? `${primaryColor}14` : 'rgba(255,255,255,0.98)',
-                            border: `2px solid ${checked ? primaryColor : '#dfe5f2'}`,
-                            borderRadius: 16, padding:'14px 18px', cursor: answered ? 'default' : 'pointer', fontFamily: ff, boxShadow: checked ? `0 4px 14px ${primaryColor}22` : '0 2px 8px rgba(15,23,42,0.05)', transition:'all 0.2s ease',
-                          }}>
-                          <span style={{ width:22, height:22, borderRadius:6, border:`2px solid ${checked ? primaryColor : '#cbd0dd'}`, display:'flex', alignItems:'center', justifyContent:'center', background: checked ? primaryColor : '#fff', color:'#fff', fontWeight:800, fontSize:14 }}>{checked ? '✓' : ''}</span>
-                          <span style={{ fontSize:'clamp(15px,4vw,18px)', fontWeight:600, color:'#1a1a2e' }}>{opt.option_text}</span>
-                        </button>
-                      )
-                    })}
-                    {!answered && (
-                      <button onClick={() => handleCheckboxSubmit(sessionToken)}
-                        disabled={checkedOpts.length === 0}
-                        style={{
-                          alignSelf:'center', marginTop:6,
-                          background: checkedOpts.length ? `linear-gradient(135deg, ${primaryColor}, ${primaryColor}cc)` : '#ccc',
-                          color: '#fff', border: 'none', borderRadius: 50, padding: '14px 40px',
-                          fontSize: 16, fontWeight: 700, cursor: checkedOpts.length ? 'pointer' : 'not-allowed', fontFamily: ff,
-                        }}>
-                        Submit
-                      </button>
-                    )}
-                    {null}
-                  </div>
-                ) : question.question_type === 'short_answer' ? (
-                  <div style={{ display:'flex', flexDirection:'column', gap:10, alignItems:'center', marginTop:12 }}>
-                    <input
-                      type={question.answer_is_number ? 'number' : 'text'}
-                      value={shortAnswerText}
-                      onChange={e => setShortAnswerText(e.target.value)}
-                      disabled={answered}
-                      onKeyDown={e => { if (e.key === 'Enter') handleShortAnswerSubmit() }}
-                      placeholder={question.answer_is_number ? 'Enter a number' : 'Type your answer'}
-                      style={{
-                        width: '100%',
-                        padding: '14px 18px',
-                        borderRadius: 14,
-                        border: answered ? '2px solid #22c55e' : `2px solid ${primaryColor}40`,
-                        background: answered ? 'rgba(34,197,94,0.08)' : 'rgba(255,255,255,0.95)',
-                        fontSize: 'clamp(15px,4vw,18px)',
-                        fontWeight: 600,
-                        textAlign: 'center',
-                        fontFamily: ff,
-                        outline: 'none',
-                        transition: 'all 0.25s ease',
-                        boxShadow: answered ? '0 4px 16px rgba(34,197,94,0.18)' : '0 2px 10px rgba(15,23,42,0.06)',
-                      }}
-                    />
-                    {!answered && (
-                      <button
-                        onClick={handleShortAnswerSubmit}
-                        disabled={!shortAnswerText.trim()}
-                        style={{
-                          background: shortAnswerText.trim() ? `linear-gradient(135deg, ${primaryColor}, ${primaryColor}cc)` : '#ccc',
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: 50,
-                          padding: '14px 40px',
-                          fontSize: 16,
-                          fontWeight: 700,
-                          cursor: shortAnswerText.trim() ? 'pointer' : 'not-allowed',
-                          fontFamily: ff,
-                          boxShadow: shortAnswerText.trim() ? `0 8px 24px ${primaryColor}66` : 'none',
-                          transition: 'all 0.25s ease',
-                          touchAction: 'manipulation',
-                          animation: 'questionEnter 0.4s 0.2s both ease',
-                        }}>
-                        Submit Answer
-                      </button>
-                    )}
-                    {null}
-                  </div>
-                ) : (
-                (question.options || []).map((opt, optIdx) => {
-                  const os = getOptionStyle(opt, question, selectedOpt)
-                  return (
-                    <button
-                      key={opt.id}
-                      onClick={() => handleOptionSelect(opt, sessionToken)}
-                      disabled={answered}
-                      style={{
-                        background: os.bg,
-                        border: os.border,
-                        borderRadius: 16,
-                        /*
-                          flex:1 makes every option take equal vertical space,
-                          so 4 options on a tall phone look the same as on a short one.
-                        */
-                        flex: 1,
-                        minHeight: 50,
-                        color: os.text,
-                        fontSize: 'clamp(14px,3.8vw,16px)',
-                        fontWeight: 650,
-                        cursor: answered ? 'default' : 'pointer',
-                        textAlign: 'center',
-                        lineHeight: 1.3,
-                        fontFamily: ff,
-                        transition: 'all 0.25s ease',
-                        boxShadow: os.shadow || '0 2px 10px rgba(15,23,42,0.08)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 10,
-                        transform: os.scale,
-                        width: '100%',
-                        opacity: os.opacity,
-                        touchAction: 'manipulation',
-                        animation: `questionEnter 0.4s ${0.15 + optIdx * 0.06}s both ease`,
-                        WebkitTapHighlightColor: 'transparent',
-                        userSelect: 'none',
-                        WebkitUserSelect: 'none',
-                        padding: '10px 16px',
-                        boxSizing: 'border-box',
-                        marginTop: 12,
-                      }}>
-                      {opt.option_image_url && renderMedia(opt.option_image_url, { width: 'auto', height: 32, objectFit: 'contain', borderRadius: 8, flexShrink: 0 })}
-                      <span style={{ flex: 1, textAlign: 'center' }}>{opt.option_text}</span>
-                    </button>
-                  )
-                })
-                )}
-              </div>
-
-              {/* ──────────── NEW: Continue button for registration games (no overlay) ──────────── */}
-              {showContinueBtn && (
-                <button
-                  onClick={handleContinueClick}
-                  style={{
-                    marginTop: 12,
-                    background: `linear-gradient(135deg, ${primaryColor}, ${primaryColor}cc)`,
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: 50,
-                    fontSize: 18,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    fontFamily: ff,
-                    boxShadow: `0 12px 40px ${primaryColor}88`,
-                    animation: 'nextBtnIn 0.4s cubic-bezier(0.34,1.56,0.64,1) forwards',
-                    letterSpacing: '0.02em',
-                    minWidth: 160,
-                    minHeight: 54,
-                    touchAction: 'manipulation',
-                    width: '100%',
-                    maxWidth: 160,
-                    alignSelf: 'center',
-                  }}>
-                  Continue →
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-        
-
-        {false && null}
-
-      </>
+      <QuizPlayerPage
+        game={game}
+        currentQ={currentQ}
+        sessionToken={sessionToken}
+        questions={questions}
+        answered={answered}
+        revealedCorrectId={revealedCorrectId}
+        selectedOpt={selectedOpt}
+        selectValue={selectValue}
+        checkedOpts={checkedOpts}
+        shortAnswerText={shortAnswerText}
+        score={score}
+        totalScoreable={totalScoreable}
+        completing={completing}
+        timeLeft={timeLeft}
+        questionKey={questionKey}
+        overlayState={overlayState}
+        overlayData={overlayData}
+        showNextBtn={showNextBtn}
+        primaryColor={primaryColor}
+        ff={ff}
+        s={s}
+        showContinueBtn={showContinueBtn}
+        qImgWrapRef={qImgWrapRef}
+        flyOutRef={flyOutRef}
+        handleOptionSelect={handleOptionSelect}
+        handleSelectSubmit={handleSelectSubmit}
+        handleCheckboxSubmit={handleCheckboxSubmit}
+        handleShortAnswerSubmit={handleShortAnswerSubmit}
+        handleCheckboxToggle={handleCheckboxToggle}
+        handleContinueClick={handleContinueClick}
+        setSelectValue={setSelectValue}
+        setShortAnswerText={setShortAnswerText}
+        getPageBg={getPageBg}
+        optionBgColor={optionBgColor}
+        optionTextColor={optionTextColor}
+        optionBorderColor={optionBorderColor}
+      />
     )
   }
 
-  /* ──────────── GAME COMPLETE (PromoGames - no form, no thank you, no redirect) ──────────── */
+  /* ── GAME COMPLETE (PromoGames - no form, no thank you, no redirect) ── */
   if (phase === 'complete') {
     return (
       <div style={{
@@ -2022,6 +1511,13 @@ export default function PlayerPage() {
               <path d="M4 12.5 9.5 18 20 6" />
             </svg>
           </div>
+
+          <h1 style={{
+            fontFamily: ff, fontSize: 'clamp(22px,6vw,28px)', fontWeight: 800,
+            color: '#1a1a2e', margin: '0 0 8px', lineHeight: 1.2,
+          }}>
+            Game Completed!
+          </h1>
 
           {totalScoreable > 0 && (
             <p style={{
@@ -2069,36 +1565,24 @@ export default function PlayerPage() {
     )
   }
 
-  /* ──────────── THANK YOU ──────────── */
+  /* ── THANK YOU ── */
   if (phase === 'thankyou') {
-    const ss = game?.settings || {}
-    const tyBg = ss.thankyou_bg_image_url
-    const bgStyle = getPageBg(tyBg, null, '#ffffff')
+    const tyBg = s.thankyou_bg_image_url
+    const gameBg = s.bg_image_url
+    const bgStyle = getPageBg(tyBg, gameBg, s.bg_color || '#f4f4ff')
     const hasScore = totalScoreable > 0
-    const hasBgImage = !!tyBg
-    const confirmGifUrl = ss.submit_confirm_gif_url || null
+    const hasBgImage = !!(tyBg || gameBg)
+    const confirmGifUrl = s.submit_confirm_gif_url || null
 
 const handleSubmitExplore = () => {
-  if (isQuiz && completionModalEnabled) {
-    setShowSubmitModal(true)
-    return
-  }
-  if (isQuiz) {
-    const targetUrl = redirectUrl || game?.redirect_url
-    if (targetUrl) {
-      window.top.location.href = targetUrl
-      return
-    }
-  }
-  if (playerProfile) window.top.location.href = '/player/dashboard'
-  else window.location.href = `/play/${gameName}/${companyName}`
+  setShowSubmitModal(true)
+  // Removed auto-redirect - now only redirects on button click
 }
 
 const handleModalConfirm = () => {
   setShowSubmitModal(false)
-  const targetUrl = ss?.completion_redirect_url
-  if (targetUrl) {
-    window.top.location.href = targetUrl
+  if (redirectUrl) {
+    window.top.location.href = redirectUrl
   } else if (playerProfile) {
     window.top.location.href = '/player/dashboard'
   } else {
@@ -2115,7 +1599,7 @@ const handleModalClose = () => {
       <div style={{ minHeight: '100dvh', ...bgStyle, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', position: 'relative', fontFamily: ff, padding: '20px 16px', boxSizing: 'border-box' }}>
         <Confetti />
 
-        {/* Share ──────────── every finished game can be shared with UTM attribution */}
+        {/* Share — every finished game can be shared with UTM attribution */}
         <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 70 }}>
           <ShareMenu game={game} light label={`Share ${game?.name || 'this game'}`} />
         </div>
@@ -2138,25 +1622,8 @@ const handleModalClose = () => {
           <PlayerAuthModal onClose={() => setShowSaveAuth(false)} onSuccess={handleSaveAuthSuccess} onFinished={handleAuthFinished} />
         )}
 
-        {showSubmitModal && completionModalEnabled && (
-          <SubmitModal
-            primaryColor={ss.primary_color || '#7c6ff7'}
-            ff={ss.font_family || 'DM Sans'}
-            confirmGifUrl={ss.submit_confirm_gif_url}
-            onConfirm={handleModalConfirm}
-            onClose={handleModalClose}
-            gameCategory={game?.category}
-            continueButtonText={ss.continue_button_text || undefined}
-            continueButtonTextColor={ss.continue_button_text_color || undefined}
-            continueButtonBgColor={ss.continue_button_bg_color || undefined}
-            completionHeadingText={ss.completion_heading_text || undefined}
-            completionSubtext={ss.completion_subtext || undefined}
-            completionShowConfetti={ss.completion_show_confetti}
-            completionShowProgressBar={ss.completion_show_progress_bar === 1 || ss.completion_show_progress_bar === true || ss.completion_show_progress_bar === '1'}
-            completionProgressBarColor={ss.completion_progress_bar_color || undefined}
-            closeButtonText={ss.close_button_text || undefined}
-            closeButtonTextColor={ss.close_button_text_color || undefined}
-          />
+        {showSubmitModal && (
+          <SubmitModal primaryColor={primaryColor} ff={ff} confirmGifUrl={confirmGifUrl} onConfirm={handleModalConfirm} onClose={handleModalClose} gameCategory={game.category} continueButtonText={s.continue_button_text} continueButtonTextColor={s.continue_button_text_color} continueButtonBgColor={s.continue_button_bg_color} />
         )}
 
         {/* Animated confetti dots */}
@@ -2205,7 +1672,7 @@ const handleModalClose = () => {
               display: 'inline-flex', alignItems: 'center', gap: 8,
             }}>
               <span style={{ color: '#FFD700', fontSize: 12 }}>&#9733;</span>
-              COMPLETED!
+              GAME COMPLETED!
               <span style={{ color: '#FFD700', fontSize: 12 }}>&#9733;</span>
             </div>
           </div>
@@ -2213,18 +1680,18 @@ const handleModalClose = () => {
           {/* Title */}
           <h1 style={{
             fontFamily: ff, fontSize: 'clamp(22px,6vw,30px)', fontWeight: 800,
-            color: ss.outro_text_color || '#1a1a2e', margin: '0 0 6px', lineHeight: 1.2,
+            color: s.outro_text_color || '#1a1a2e', margin: '0 0 6px', lineHeight: 1.2,
             textShadow: hasBgImage ? '0 2px 8px rgba(0,0,0,0.3)' : 'none',
           }}>
-            {ss.outro_text || 'Congratulations!'}
+            {s.outro_text || 'Congratulations!'}
           </h1>
           <p style={{
-            color: ss.thankyou_subtitle_color || '#6b7280', fontSize: '0.85rem',
+            color: s.thankyou_subtitle_color || '#6b7280', fontSize: '0.85rem',
             fontWeight: 600, margin: '0 0 16px',
           }}>
             {hasScore
               ? <>You scored <strong style={{ color: primaryColor || '#7c3aed' }}>{score}</strong> out of <strong>{totalScoreable}</strong></>
-              : (ss.thankyou_subtitle || 'Thank you for completing!')}
+              : (s.thankyou_subtitle || 'Thank you for completing!')}
           </p>
 
           {/* Progress Card */}
@@ -2274,108 +1741,23 @@ const handleModalClose = () => {
             </div>
           )}
 
-          {/* Sequential Code — only when enabled + shown on thank-you AND the code is a real prefixed code */}
-          {Number(ss.code_generation_enabled) === 1 && Number(ss.code_show_on_thank_you) === 1 && Number(ss.voucher_offers_enabled) !== 1 && /^[A-Za-z]+\d+$/.test(String(generatedCode || '')) && (
-            <div style={{
-              background: 'linear-gradient(135deg, #ffffff, #f6f5ff)',
-              borderRadius: 20, padding: '14px 18px', margin: '0 auto 14px',
-              width: '100%', maxWidth: 280,
-              border: `1.5px solid ${primaryColor || '#7c3aed'}55`,
-              boxShadow: '0 8px 30px rgba(0,0,0,0.08)',
-            }}>
-              <p style={{
-                margin: '0 0 8px', fontSize: '0.7rem', fontWeight: 700,
-                color: ss.thankyou_subtitle_color || '#6b7280',
-                textTransform: 'uppercase', letterSpacing: '0.08em',
-              }}>{ss.code_label || 'Your Unique Code'}</p>
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-              }}>
-                <span style={{
-                  fontFamily: "'DM Mono', monospace, sans-serif", fontSize: '1.35rem', fontWeight: 800,
-                  letterSpacing: '0.14em', color: '#1a1a2e',
-                  background: '#fff', border: `1.5px dashed ${primaryColor || '#7c3aed'}55`,
-                  borderRadius: 10, padding: '8px 14px', flex: 1,
-                }}>
-                  {generatedCode}
-                </span>
-                <button
-                  onClick={() => { navigator.clipboard?.writeText(generatedCode).catch(() => {}) }}
-                  title="Copy code"
-                  style={{
-                    width: 38, height: 38, borderRadius: 10, border: 'none', cursor: 'pointer',
-                    background: `linear-gradient(135deg, ${primaryColor || '#7c3aed'}, ${primaryColor ? primaryColor + 'cc' : '#6d28d9'})`,
-                    color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                    boxShadow: `0 4px 12px ${primaryColor || '#7c3aed'}44`,
-                    touchAction: 'manipulation',
-                  }}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="9" y="9" width="13" height="13" rx="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Voucher Offer reward */}
-          {Number(ss.voucher_offers_enabled) === 1 && Number(ss.voucher_show_on_thank_you) === 1 && rewardVoucher && (
-            ss.voucher_html ? (
-              <div style={{ margin: '0 auto 14px', width: '100%', maxWidth: 320, borderRadius: 20, overflow: 'hidden', boxShadow: '0 8px 30px rgba(0,0,0,0.08)' }} dangerouslySetInnerHTML={{ __html: String(ss.voucher_html)
-                .replace(/\{\{voucher\}\}/g, rewardVoucher)
-                .replace(/\{\{name\}\}/g, (playerProfile?.name || playerProfile?.full_name || playerProfile?.player_name || (Object.keys(formData||{}).find(k=>/name/i.test(k)) ? formData[Object.keys(formData).find(k=>/name/i.test(k))] : '')) || '')
-                .replace(/\{\{player_name\}\}/g, (playerProfile?.name || playerProfile?.full_name || playerProfile?.player_name || (Object.keys(formData||{}).find(k=>/name/i.test(k)) ? formData[Object.keys(formData).find(k=>/name/i.test(k))] : '')) || '')
-                .replace(/\{\{game_name\}\}/g, (game && game.name) || '')
-                .replace(/\{\{score\}\}/g, String(score || ''))
-                .replace(/\{\{total\}\}/g, String(totalScoreable || '')) }} />
-            ) : (
-            <div style={{
-              background: 'linear-gradient(135deg, #ffffff, #f0fdf4)',
-              borderRadius: 20, padding: '14px 18px', margin: '0 auto 14px',
-              width: '100%', maxWidth: 280,
-              border: '1.5px solid #16a34a55',
-              boxShadow: '0 8px 30px rgba(0,0,0,0.08)',
-            }}>
-              <p style={{
-                margin: '0 0 8px', fontSize: '0.7rem', fontWeight: 700,
-                color: ss.thankyou_subtitle_color || '#6b7280',
-                textTransform: 'uppercase', letterSpacing: '0.08em',
-              }}>Voucher Reward</p>
-              <div style={{
-                fontFamily: "'DM Mono', monospace, sans-serif", fontSize: '1.35rem', fontWeight: 800,
-                letterSpacing: '0.14em', color: '#1a1a2e',
-                background: '#fff', border: '1.5px dashed #16a34a55',
-                borderRadius: 10, padding: '8px 14px', textAlign: 'center',
-              }}>
-                {rewardVoucher}
-              </div>
-              <p style={{
-                margin: '10px 0 0', fontSize: '0.85rem', fontWeight: 600,
-                color: ss.thankyou_subtitle_color || '#6b7280', textAlign: 'center',
-              }}>
-                {(ss.voucher_message || 'You have won {{voucher}}!').replace(/\{\{voucher\}\}/g, rewardVoucher)}
-              </p>
-            </div>
-            )
-          )}
-
           {/* Submit Button */}
           <button
             onClick={handleSubmitExplore}
             style={{
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
               width: '100%',
-              background: ss.submit_button_bg_color || `linear-gradient(135deg, ${primaryColor || '#7c3aed'}, ${primaryColor ? primaryColor + 'cc' : '#6d28d9'})`,
-              color: ss.submit_button_text_color || '#fff', border: 'none',
+              background: s.submit_button_bg_color || `linear-gradient(135deg, ${primaryColor || '#7c3aed'}, ${primaryColor ? primaryColor + 'cc' : '#6d28d9'})`,
+              color: s.submit_button_text_color || '#fff', border: 'none',
               padding: '14px 20px', borderRadius: 14,
               fontSize: 17, fontWeight: 700,
               cursor: 'pointer', fontFamily: ff,
-              boxShadow: ss.submit_button_bg_color ? '0 6px 24px rgba(0,0,0,0.15)' : `0 6px 24px ${primaryColor || '#7c3aed'}55`,
+              boxShadow: s.submit_button_bg_color ? '0 6px 24px rgba(0,0,0,0.15)' : `0 6px 24px ${primaryColor || '#7c3aed'}55`,
               touchAction: 'manipulation',
               letterSpacing: '0.02em',
               minHeight: 52,
             }}>
-            <span>{ss.submit_button_text || 'Submit & Explore'}</span>
+            <span>{s.submit_button_text || 'Submit & Explore'}</span>
             <span style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 12h15M13 6l6 6-6 6" />
@@ -2383,28 +1765,14 @@ const handleModalClose = () => {
             </span>
           </button>
 
-          {/* Standalone close button — shown on the thank-you page directly
-              when the completion modal is disabled, since the modal's own
-              close button (close_button_text) never gets a chance to render. */}
-          {isQuiz && !completionModalEnabled && (
-            <button
-              onClick={handleModalClose}
-              style={{
-                width: '100%',
-                marginTop: 10,
-                background: 'transparent',
-                color: ss.close_button_text_color || '#6b7280',
-                border: 'none',
-                padding: '10px 20px',
-                borderRadius: 14,
-                fontSize: 15,
-                fontWeight: 600,
-                cursor: 'pointer',
-                fontFamily: ff,
-                touchAction: 'manipulation',
-              }}>
-              {ss.close_button_text || 'Close'}
-            </button>
+          {/* PC rule — guests earn no Promo Coins, only registered players do */}
+          {!playerProfile && !saveClaim?.pc_awarded && (
+            <p style={{
+              fontSize: '0.72rem', fontWeight: 600, color: '#9ca3af',
+              marginTop: 12, marginBottom: 0, lineHeight: 1.4,
+            }}>
+              💡 Promo Coins are earned by registered players only. Sign up free to start collecting coins, best scores &amp; rewards.
+            </p>
           )}
         </div>
         <style>{OVERLAY_STYLES}</style>
@@ -2412,13 +1780,13 @@ const handleModalClose = () => {
     )
   }
 
-  // ──────────── Game phases (each lazy-loaded only when needed) ────────────
+  // ── Game phases (each lazy-loaded only when needed) ──────────────────────────
   // Wrapped in a single <Suspense> so React shows a loader while the game chunk
   // downloads, instead of crashing on a missing lazy component.
   const gameFallback = <PageLoader primaryColor={primaryColor} />
 
   if (phase === 'chess') {
-    return <Suspense fallback={gameFallback}><ChessPlayerPage /></Suspense>
+    return <Suspense fallback={gameFallback}><ChessPlayerPage gameData={game} /></Suspense>
   }
 
   if (phase === 'spin') {
@@ -2484,7 +1852,15 @@ const handleModalClose = () => {
   }
 
   if (phase === 'maze') {
-    return <Suspense fallback={gameFallback}><MazePlayerPage gameData={game} sessionToken={sessionToken} onComplete={() => {}} /></Suspense>
+    return <Suspense fallback={gameFallback}><StickMazePlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+  }
+
+  if (phase === 'classicmaze') {
+    return <Suspense fallback={gameFallback}><MazePlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+  }
+
+  if (phase === 'stickmaze') {
+    return <Suspense fallback={gameFallback}><StickMazePlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
   }
 
   if (phase === 'screw') {
@@ -2515,12 +1891,16 @@ const handleModalClose = () => {
     return <Suspense fallback={gameFallback}><SnakePlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
   }
 
+  if (phase === 'nagaraja') {
+    return <Suspense fallback={gameFallback}><NagarajaPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+  }
+
   if (phase === 'snakeandladder') {
     return <Suspense fallback={gameFallback}><SnakeAndLadderPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
   }
 
   if (phase === 'ludo') {
-    return <Suspense fallback={gameFallback}><LudoPlayerPage /></Suspense>
+    return <Suspense fallback={gameFallback}><LudoPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
   }
 
   if (['Carrom', 'carrom'].includes(phase)) {
@@ -2530,7 +1910,7 @@ const handleModalClose = () => {
   if (phase === 'bejeweled') {
     return (
       <Suspense fallback={gameFallback}>
-        <CatchPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
+        <BejeweledPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
     )
   }
@@ -2738,7 +2118,11 @@ const handleModalClose = () => {
   }
 
   if (phase === 'tictactoemultiplayer') {
-    return <Suspense fallback={gameFallback}><TicTacToeMultiplayerPlayerPage /></Suspense>
+    return <Suspense fallback={gameFallback}><TicTacToeMultiplayerPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+  }
+
+  if (phase === 'candyblast') {
+    return <Suspense fallback={gameFallback}><CandyBlastPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
   }
 
   return null

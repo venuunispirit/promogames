@@ -4,27 +4,8 @@ const db = require('../config/db');
 const nodemailer = require('nodemailer');
 const { v4: uuidv4 } = require('uuid');
 const { sendError } = require('../lib/apiError');
+const { awardGameCompletionReward } = require('../lib/promocoins');
 const jwt = require('jsonwebtoken');
-const { allocateNextCode, getExistingCode, getCodeForSession, applyEmailPlaceholder } = require('../lib/quizCodes');
-
-
-// ── Quiz sound fallback ──────────────────────────────────────────────────────
-// The quiz player reads settings.sound_correct_id / sound_wrong_id, while the
-// builder stores them per question. If the settings value is empty (or points
-// at a sound that isn't in this game's soundMap) take it from the questions,
-// then from sounds tagged 'correct' / 'wrong'.
-function applyQuizSoundFallback(settings, questions, sounds) {
-  if (!settings) return;
-  const ids = new Set((sounds || []).map((s) => Number(s.id)));
-  const valid = (v) => v !== undefined && v !== null && v !== '' && ids.has(parseInt(v, 10));
-  for (const [key, type] of [['sound_correct_id', 'correct'], ['sound_wrong_id', 'wrong']]) {
-    if (valid(settings[key])) { settings[key] = parseInt(settings[key], 10); continue; }
-    const fromQ = (questions || []).map((q) => q[key]).find(valid);
-    if (fromQ) { settings[key] = parseInt(fromQ, 10); continue; }
-    const byType = (sounds || []).find((s) => String(s.sound_type || '').toLowerCase() === type);
-    if (byType) settings[key] = byType.id;
-  }
-}
 
 // ── Player engagement helpers ────────────────────────────────────────────────
 // Resolve the promo player from an optional Authorization: Bearer <playerToken>.
@@ -41,23 +22,38 @@ function getPromoPlayerId(req) {
 }
 
 // Upsert per-player best score (GREATEST) + all-time high score.
-async function recordBestScore(playerId, gameId, finalScore) {
-  const [prev] = await db.query(
-    'SELECT best_score FROM player_best_scores WHERE promo_player_id = ? AND game_id = ?',
-    [playerId, gameId]
+// Identity is either a logged-in player (player_id) or a guest (device_id).
+// player_best_scores schema: player_id, device_id, game_id, best_score, updated_at.
+async function recordBestScore({ promoPlayerId, deviceId }, gameId, finalScore) {
+  let playerId = promoPlayerId || null;
+  // A logged-in player's best is stored on their promo_players.id (player_id);
+  // a guest's is stored on their persistent device_id.
+  const idCol = playerId ? 'player_id' : 'device_id';
+  const idVal = playerId ? playerId : deviceId;
+  if (!idVal) {
+    await db.query('UPDATE games SET high_score = GREATEST(COALESCE(high_score, 0), ?) WHERE id = ?', [finalScore, gameId]);
+    return { player_best: null, high_score: finalScore, is_new_best: false };
+  }
+
+  const [existing] = await db.query(
+    `SELECT best_score FROM player_best_scores WHERE ${idCol} = ? AND game_id = ?`,
+    [idVal, gameId]
   );
-  const prevBest = prev.length ? prev[0].best_score : 0;
-  if (prev.length === 0) {
+
+  if (existing.length > 0) {
     await db.query(
-      'INSERT INTO player_best_scores (promo_player_id, game_id, best_score) VALUES (?, ?, ?)',
-      [playerId, gameId, finalScore]
+      `UPDATE player_best_scores SET best_score = GREATEST(best_score, ?), updated_at = CURRENT_TIMESTAMP WHERE ${idCol} = ? AND game_id = ?`,
+      [finalScore, idVal, gameId]
     );
   } else {
     await db.query(
-      'UPDATE player_best_scores SET best_score = GREATEST(best_score, ?), plays = plays + 1 WHERE promo_player_id = ? AND game_id = ?',
-      [finalScore, playerId, gameId]
+      `INSERT INTO player_best_scores (player_id, device_id, game_id, best_score)
+       VALUES (?, ?, ?, ?)`,
+      [playerId, playerId ? null : deviceId, gameId, finalScore]
     );
   }
+
+  const prevBest = existing.length ? existing[0].best_score : 0;
   await db.query('UPDATE games SET high_score = GREATEST(COALESCE(high_score, 0), ?) WHERE id = ?', [finalScore, gameId]);
   const [hs] = await db.query('SELECT high_score FROM games WHERE id = ?', [gameId]);
   return {
@@ -67,21 +63,59 @@ async function recordBestScore(playerId, gameId, finalScore) {
   };
 }
 
-// Award Promo Coins for a completed session once (guarded by pc_awarded).
-// Returns true when coins were awarded now.
-async function awardPCOnce(session) {
-  if (!session.promo_player_id || session.pc_awarded) return false;
-  const [g] = await db.query('SELECT name, game_type FROM games WHERE id = ?', [session.game_id]);
-  if (g.length === 0) return false;
-  const pcAmount = g[0].game_type === 'branded' ? 50 : 10;
-  await db.query('UPDATE promo_players SET pc_balance = pc_balance + ? WHERE id = ?', [pcAmount, session.promo_player_id]);
-  await db.query(
-    'INSERT INTO pc_transactions (player_id, type, points, game_id, note) VALUES (?, ?, ?, ?, ?)',
-    [session.promo_player_id, 'earn', pcAmount, session.game_id, `Completed: ${g[0].name}`]
-  );
-  await db.query('UPDATE player_sessions SET pc_awarded = 1 WHERE id = ?', [session.id]);
-  return true;
+// ── Payload sanitisation ─────────────────────────────────────────────────────
+// Never send grading keys to the browser: correct options, short-answer keys,
+// spin prizes/coupons and their weights. The server keeps the source of truth
+// and grades answers in /session/answer + /session/crossword-answer.
+const SECRET_QUESTION_KEYS = ['answer_text', 'correct_option'];
+const SECRET_OPTION_KEYS = ['is_correct'];
+const SECRET_SPIN_KEYS = ['coupon_code', 'prize_description', 'segment_type', 'weight'];
+
+function sanitizeQuestionBank(questions) {
+  if (!Array.isArray(questions)) return;
+  for (const q of questions) {
+    if (!q || typeof q !== 'object') continue;
+    for (const key of SECRET_QUESTION_KEYS) delete q[key];
+    if (Array.isArray(q.options)) {
+      for (const opt of q.options) {
+        if (!opt || typeof opt !== 'object') continue;
+        for (const key of SECRET_OPTION_KEYS) delete opt[key];
+      }
+    }
+  }
 }
+
+function sanitizeSpinSegments(segments) {
+  if (!Array.isArray(segments)) return;
+  for (const seg of segments) {
+    if (!seg || typeof seg !== 'object') continue;
+    for (const key of SECRET_SPIN_KEYS) delete seg[key];
+  }
+}
+
+function sanitizeCrosswordWords(words) {
+  if (!Array.isArray(words)) return;
+  for (const w of words) {
+    if (!w || typeof w !== 'object') continue;
+    if (typeof w.word_text === 'string') {
+      const len = w.word_text.length;
+      w.word_length = len;
+      w.word_text = '#'.repeat(len);
+    }
+  }
+}
+
+function sanitizeGamePayload(game) {
+  if (!game || typeof game !== 'object') return game;
+  sanitizeQuestionBank(game.questions);
+  sanitizeSpinSegments(game.segments);
+  if (game.category === 'crossword') sanitizeCrosswordWords(game.words);
+  return game;
+}
+
+// Award Promo Coins for a completed session once — handled by the central
+// transactional service (lib/promocoins.js) which enforces idempotency via a
+// row lock + the pc_transactions(session_id, type) unique index.
 
 // GET /api/play/game-data/:gameId — full game payload for the Flutter app
 // MUST be before /:gameName/:companyName catch-all
@@ -98,6 +132,12 @@ router.get('/game-data/:gameId', async (req, res) => {
     if (gameRows.length === 0) return res.status(404).json({ success: false, message: 'Game not found' });
     const game = gameRows[0];
 
+    const _sendJson = res.json.bind(res);
+    res.json = (body) => {
+      if (body && typeof body === 'object' && body.game) sanitizeGamePayload(body.game);
+      return _sendJson(body);
+    };
+
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const toAbs = (url) => {
       if (!url) return null;
@@ -109,8 +149,8 @@ router.get('/game-data/:gameId', async (req, res) => {
       quiz: 'quiz_settings', crossword: 'crossword_settings', spin: 'spin_settings',
       memory: 'memory_settings', jigsaw: 'jigsaw_settings', wordsearch: 'wordsearch_settings',
       pouring: 'pouring_settings', typer: 'typer_settings', screw: 'screw_settings', tower: 'tower_settings',
-      math: 'math_settings', maze: 'maze_settings', '2048': 'game2048_settings',
-      snake: 'snake_settings', catch: 'catch_settings', reaction: 'reaction_settings',
+      math: 'math_settings', maze: 'maze_settings', classicmaze: 'maze_settings', stickmaze: 'stickmaze_settings', '2048': 'game2048_settings',
+      snake: 'snake_settings', nagaraja: 'nagaraja_settings', catch: 'catch_settings', reaction: 'reaction_settings',
       simon: 'simon_settings', connect4: 'connect4_settings', flappy: 'flappy_settings',
       bounce: 'bounce_settings', space: 'space_settings', bejeweled: 'bejeweled_settings',
       tetris: 'tetris_settings', stack: 'stack_settings', whackamole: 'whackamole_settings',
@@ -121,6 +161,7 @@ router.get('/game-data/:gameId', async (req, res) => {
       rps: 'rps_settings',
       snakeandladder: 'snake_ladder_settings', ludo: 'ludo_settings',
       Carrom: 'Carrom_settings', carrom: 'Carrom_settings', tictactoemultiplayer: 'tictactoe_multi_settings',
+      spotregistration: 'spotreg_settings',
     };
 
     let settings = {};
@@ -192,12 +233,10 @@ router.get('/game-data/:gameId', async (req, res) => {
       });
     }
 
-    let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [gameId]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+    const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [gameId]);
     const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [gameId]);
     const soundMap = {};
-    for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
-    if (game.category === 'quiz') applyQuizSoundFallback(settings, questions, sounds);
+    for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
     res.json({
       success: true,
@@ -205,7 +244,7 @@ router.get('/game-data/:gameId', async (req, res) => {
         id: game.id, name: game.name, category: game.category,
         description: game.description, redirect_url: game.redirect_url,
         client_slug: game.client_slug, company_name: game.company_name,
-        game_type: game.game_type, status: game.status,
+        game_type: game.game_type, status: game.status, force_login: game.force_login,
         settings, questions, words, tiles, segments, formFields, soundMap,
       },
     });
@@ -227,6 +266,20 @@ router.get('/:gameName/:companyName', async (req, res) => {
     if (!allRows[0].is_active) return res.status(403).json({ success: false, message: 'This game is currently inactive' });
 
     const game = allRows[0];
+
+    // Expose the all-time (global) high score to every game payload so game
+    // player pages can show the true record instead of a per-player best.
+    const _sendJson = res.json.bind(res);
+    res.json = (body) => {
+      if (body && typeof body === 'object' && body.game) {
+        sanitizeGamePayload(body.game);
+        if (typeof body.game.high_score !== 'number') {
+          body.game.high_score = Number(game.high_score) || 0;
+        }
+      }
+      return _sendJson(body);
+    };
+
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const toAbs = (url) => {
       if (!url) return null;
@@ -250,7 +303,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = cwSettings[0] ? { ...cwSettings[0] } : {};
       // Default allow_hints to 1 if not set
@@ -273,6 +326,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           words: cwWords,
           soundMap,
@@ -299,7 +353,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = spinSettings[0] ? { ...spinSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url']) {
@@ -321,6 +375,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           segments: spinSegments,
           formFields,
@@ -346,7 +401,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = memSettings[0] ? { ...memSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'card_cover_image_url', 'overlay_image_url', 'gif_url']) {
@@ -365,6 +420,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           tiles: memTiles,
           formFields,
@@ -387,7 +443,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = jigSettings[0] ? { ...jigSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'puzzle_image_url', 'submit_confirm_gif_url']) {
@@ -415,6 +471,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -439,7 +496,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = wsSettings[0] ? { ...wsSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -457,6 +514,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           words: wsWords,
           formFields,
@@ -479,7 +537,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = pourSettings[0] ? { ...pourSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -497,6 +555,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -521,7 +580,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = typerSettings[0] ? { ...typerSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -539,6 +598,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           words: typerWords,
           formFields,
@@ -561,7 +621,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = mathSettings[0] ? { ...mathSettings[0] } : {};
 
@@ -576,6 +636,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -585,9 +646,10 @@ router.get('/:gameName/:companyName', async (req, res) => {
     }
 
     // ── MAZE branch ──────────────────────────────────────────────────────────
-    if (game.category === 'maze') {
+    if (game.category === 'maze' || game.category === 'classicmaze' || game.category === 'stickmaze') {
+      const table = game.category === 'stickmaze' ? 'stickmaze_settings' : 'maze_settings';
       const [mazeSettings] = await db.query(
-        'SELECT * FROM maze_settings WHERE game_id = ?', [game.id]
+        `SELECT * FROM ${table} WHERE game_id = ?`, [game.id]
       );
       const [formFields] = await db.query(
         'SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]
@@ -597,7 +659,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = mazeSettings[0] ? { ...mazeSettings[0] } : {};
 
@@ -612,6 +674,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -633,7 +696,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       );
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = screwSettings[0] ? { ...screwSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'reveal_image_url', 'submit_confirm_gif_url']) {
@@ -651,6 +714,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -662,12 +726,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── 2048 branch ──────────────────────────────────────────────────────────
     if (game.category === '2048') {
       const [gameSettings] = await db.query('SELECT * FROM game2048_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -688,6 +751,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -699,12 +763,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── SNAKE branch ──────────────────────────────────────────────────────────
     if (game.category === 'snake') {
       const [gameSettings] = await db.query('SELECT * FROM snake_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -722,6 +785,44 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
+          settings,
+          formFields,
+          soundMap,
+          questions: [],
+        },
+      });
+    }
+
+    // ── NAGARAJA branch ───────────────────────────────────────────────────────
+    if (game.category === 'nagaraja') {
+      const [gameSettings] = await db.query('SELECT * FROM nagaraja_settings WHERE game_id = ?', [game.id]);
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
+      const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
+
+      const soundMap = {};
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
+
+      const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
+      for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
+        if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
+      }
+      if (typeof settings.gifts_json === 'string') {
+        try { settings.gifts_json = JSON.parse(settings.gifts_json); } catch (_) { settings.gifts_json = []; }
+      }
+
+      return res.json({
+        success: true,
+        game: {
+          id: game.id,
+          name: game.name,
+          category: game.category,
+          description: game.description,
+          redirect_url: game.redirect_url,
+          client_logo: toAbs(game.client_logo),
+          company_name: game.company_name,
+          game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -733,12 +834,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── SNAKE & LADDER branch ─────────────────────────────────────────────────
     if (game.category === 'snakeandladder') {
       const [gameSettings] = await db.query('SELECT * FROM snake_ladder_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -752,6 +852,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -760,12 +861,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── LUDO branch ───────────────────────────────────────────────────────────
     if (game.category === 'ludo') {
       const [gameSettings] = await db.query('SELECT * FROM ludo_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -779,6 +879,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -787,12 +888,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── Carrom branch ──────────────────────────────────────────────────────────
     if (['Carrom', 'carrom'].includes(game.category)) {
       const [gameSettings] = await db.query('SELECT * FROM Carrom_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -806,6 +906,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -814,12 +915,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── TIC TAC TOE MULTIPLAYER branch ───────────────────────────────────────
     if (game.category === 'tictactoemultiplayer') {
       const [gameSettings] = await db.query('SELECT * FROM tictactoe_multi_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -833,6 +933,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -841,12 +942,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── CATCH branch ──────────────────────────────────────────────────────────
     if (game.category === 'catch') {
       const [gameSettings] = await db.query('SELECT * FROM catch_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -864,6 +964,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -875,12 +976,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── REACTION branch ───────────────────────────────────────────────────────
     if (game.category === 'reaction') {
       const [gameSettings] = await db.query('SELECT * FROM reaction_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -898,6 +998,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -909,12 +1010,11 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── SIMON branch ──────────────────────────────────────────────────────────
     if (game.category === 'simon') {
       const [gameSettings] = await db.query('SELECT * FROM simon_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
@@ -932,6 +1032,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings,
           formFields,
           soundMap,
@@ -947,6 +1048,8 @@ router.get('/:gameName/:companyName', async (req, res) => {
       bounce:     'bounce_settings',
       '2048':     'game2048_settings',
       maze:       'maze_settings',
+      classicmaze: 'maze_settings',
+      stickmaze:  'stickmaze_settings',
       screw:      'screw_settings',
       typer:      'typer_settings',
       pouring:    'pouring_settings',
@@ -975,17 +1078,17 @@ router.get('/:gameName/:companyName', async (req, res) => {
       minesweeper:   'minesweeper_settings',
       wordscramble:  'wordscramble_settings',
       rps:           'rps_settings',
+      spotregistration: 'spotreg_settings',
     };
     const settingsTable = categorySettingsMap[game.category];
 
     if (settingsTable) {
       const [gameSettings] = await db.query(`SELECT * FROM ${settingsTable} WHERE game_id = ?`, [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url', 'o_image_url', 'puzzle_image_url', 'reveal_image_url', 'overlay_image_url', 'card_cover_image_url', 'gif_url']) {
@@ -1012,6 +1115,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           client_logo: toAbs(game.client_logo),
           company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -1020,11 +1124,10 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── SNAKE & LADDER branch ────────────────────────────────────────────────
     if (game.category === 'snakeandladder') {
       const [gameSettings] = await db.query('SELECT * FROM snake_ladder_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -1036,6 +1139,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -1044,11 +1148,10 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── LUDO branch ──────────────────────────────────────────────────────────
     if (game.category === 'ludo') {
       const [gameSettings] = await db.query('SELECT * FROM ludo_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -1060,6 +1163,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -1068,11 +1172,10 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── Carrom branch ─────────────────────────────────────────────────────────
     if (['Carrom', 'carrom'].includes(game.category)) {
       const [gameSettings] = await db.query('SELECT * FROM Carrom_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -1084,6 +1187,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -1092,11 +1196,10 @@ router.get('/:gameName/:companyName', async (req, res) => {
     // ── TIC TAC TOE MULTIPLAYER branch ───────────────────────────────────────
     if (game.category === 'tictactoemultiplayer') {
       const [gameSettings] = await db.query('SELECT * FROM tictactoe_multi_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -1108,6 +1211,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -1115,8 +1219,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
 
     // ── QUIZ / SURVEY branch ─────────────────────────────────────────────────
     const [settings]   = await db.query('SELECT * FROM quiz_settings WHERE game_id = ?', [game.id]);
-    let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+    const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
     const [questions]  = await db.query('SELECT * FROM questions WHERE game_id = ? ORDER BY question_order', [game.id]);
     const [sounds]     = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
 
@@ -1126,10 +1229,9 @@ router.get('/:gameName/:companyName', async (req, res) => {
     }
 
     const soundMap = {};
-    for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+    for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
     const safeSettings = settings[0] ? { ...settings[0] } : {};
-    applyQuizSoundFallback(safeSettings, questions, sounds);
     if (safeSettings) {
       for (const f of ['bg_image_url','thankyou_bg_image_url','game_logo_url','submit_confirm_gif_url']) {
         safeSettings[f] = toAbs(safeSettings[f]);
@@ -1186,9 +1288,10 @@ router.get('/:gameName/:companyName', async (req, res) => {
         id: game.id, name: game.name, category: game.category,
         description: game.description, redirect_url: game.redirect_url,
         client_logo: toAbs(game.client_logo),
-        company_name: game.company_name,
-        game_type: game.game_type,
-        intro_video: introVideo,
+         company_name: game.company_name,
+         game_type: game.game_type,
+         force_login: game.force_login,
+         intro_video: introVideo,
         media_list: mediaList,
         settings: safeSettings, formFields, questions, soundMap,
       },
@@ -1200,45 +1303,18 @@ router.get('/:gameName/:companyName', async (req, res) => {
 });
 
 router.post('/session/start', async (req, res) => {
-  const { game_id, player_data, source_type, promo_player_id, utm_source, utm_medium, utm_campaign, utm_term, utm_content } = req.body;
+  const { game_id, player_data, source_type, promo_player_id, utm_source, utm_medium, utm_campaign, utm_term, utm_content, device_id } = req.body;
   const validSrc = ['direct', 'link', 'player'];
   const src = validSrc.includes(source_type) ? source_type : 'link';
   try {
-    // ── Look up game type for replay rules ──────────────────────────────────────
-    const [gameRows] = await db.query('SELECT game_type FROM games WHERE id = ?', [game_id]);
+    // ── Look up game type + status for replay rules ────────────────────────────
+    const [gameRows] = await db.query('SELECT game_type, status FROM games WHERE id = ?', [game_id]);
     const gameType = gameRows[0]?.game_type || 'promogames';
+    const gameStatus = gameRows[0]?.status || 'development';
 
-    // ── Optional per-game rule: one completed play per email address ─────────────
-    let oneEmailOnly = false;
-    try {
-      const [settingRows] = await db.query(
-        'SELECT one_email_only FROM quiz_settings WHERE game_id = ? ORDER BY id DESC LIMIT 1', [game_id]
-      );
-      oneEmailOnly = Number(settingRows[0]?.one_email_only) === 1;
-    } catch (_) { /* older databases without the column keep the previous behaviour */ }
-
-    if (oneEmailOnly) {
-      const pd = player_data || {};
-      const emailKey = Object.keys(pd).find(k =>
-        ['email', 'emailaddress', 'e-mail', 'email address'].includes(k.toLowerCase().replace(/\s+/g, ''))
-      );
-      const email = emailKey ? String(pd[emailKey] ?? '').trim() : '';
-      if (email) {
-        const jsonPath = `$.\"${emailKey.replace(/["\\]/g, '\\$&')}\"`;
-        const [existing] = await db.query(
-          `SELECT id FROM player_sessions WHERE game_id = ? AND completed = 1
-           AND (LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(player_data, ?)))) = LOWER(?)
-             OR LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(player_data, '$.\"Email\"')))) = LOWER(?)) LIMIT 1`,
-          [game_id, jsonPath, email, email]
-        );
-        if (existing.length > 0) {
-          return res.status(400).json({ success: false, already_played: true, message: 'This email has already been used to play this game' });
-        }
-      }
-    }
-
-    // ── Hardened uniqueness check (only block replay for branded games) ──────────
-    if (gameType === 'branded') {
+    // ── Hardened uniqueness check (only block replay for branded games that are LIVE) ──
+    //    In development/testing, allow endless replays so testers are not restricted.
+    if (gameType === 'branded' && gameStatus === 'live') {
       if (promo_player_id) {
         const [existing] = await db.query(
           'SELECT id FROM player_sessions WHERE game_id = ? AND promo_player_id = ? AND completed = 1 LIMIT 1',
@@ -1273,10 +1349,11 @@ router.post('/session/start', async (req, res) => {
 
     const token = uuidv4();
     const [result] = await db.query(
-      `INSERT INTO player_sessions (game_id, session_token, player_data, source_type, promo_player_id, utm_source, utm_medium, utm_campaign, utm_term, utm_content, referred_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO player_sessions (game_id, session_token, player_data, source_type, promo_player_id, utm_source, utm_medium, utm_campaign, utm_term, utm_content, referred_by, device_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [game_id, token, JSON.stringify(player_data || {}), src, promo_player_id || null,
-       utm_source || null, utm_medium || null, utm_campaign || null, utm_term || null, utm_content || null, referredBy]
+       utm_source || null, utm_medium || null, utm_campaign || null, utm_term || null, utm_content || null, referredBy,
+       (typeof device_id === 'string' && device_id) ? device_id : null]
     );
 
     // ── Question pool: select random subset if configured ──
@@ -1309,24 +1386,112 @@ router.post('/session/start', async (req, res) => {
 });
 
 // ── Quiz / survey answer ──────────────────────────────────────────────────────
+// Correctness is ALWAYS computed from the database. The client may not assert
+// is_correct, and each question can only be answered once per session.
 router.post('/session/answer', async (req, res) => {
-  const { session_token, question_id, option_id, option_ids, is_correct, question_type, answer_text } = req.body;
+  const { session_token, question_id, option_id, option_ids, question_type, answer_text } = req.body;
   try {
+    if (!session_token) return res.status(400).json({ success: false, message: 'session_token is required' });
     const [sessions] = await db.query('SELECT * FROM player_sessions WHERE session_token = ?', [session_token]);
     if (sessions.length === 0) return res.status(404).json({ success: false, message: 'Session not found' });
     const session = sessions[0];
+
+    const [gameRows] = await db.query('SELECT category FROM games WHERE id = ?', [session.game_id]);
+    const category = gameRows[0]?.category || null;
+
+    let graded; // { question_id, is_correct, correct_option_id, scored }
+
+    if (category === 'soundify' || question_type === 'soundify') {
+      const [songs] = await db.query(
+        'SELECT id, correct_option FROM soundify_songs WHERE id = ? AND game_id = ?',
+        [question_id, session.game_id]
+      );
+      if (songs.length === 0) return res.status(400).json({ success: false, message: 'Invalid question' });
+      const correct = Number(songs[0].correct_option) || 0;
+      const chosen = (option_id === null || option_id === undefined) ? null : Number(option_id);
+      graded = {
+        question_id: songs[0].id,
+        // soundify stores 1-based option numbers, the client sends 0-based index
+        is_correct: chosen !== null && (chosen === correct || chosen + 1 === correct),
+        correct_option_id: correct,
+        scored: true,
+      };
+    } else {
+      const [qRows] = await db.query(
+        'SELECT id, question_type, answer_text, answer_is_number FROM questions WHERE id = ? AND game_id = ?',
+        [question_id, session.game_id]
+      );
+      if (qRows.length === 0) return res.status(400).json({ success: false, message: 'Invalid question' });
+      const q = qRows[0];
+      const [opts] = await db.query(
+        'SELECT id, is_correct FROM options WHERE question_id = ? ORDER BY option_order',
+        [q.id]
+      );
+      const correctOpt = opts.find(o => !!o.is_correct) || null;
+      let isCorrect = false;
+      let scored = q.question_type === 'right_wrong';
+
+      const chosenOptions = [];
+      if (option_ids !== undefined && option_ids !== null) {
+        const arr = Array.isArray(option_ids) ? option_ids : [option_ids];
+        for (const id of arr) {
+          const chosen = opts.find(o => Number(o.id) === Number(id));
+          if (!chosen) return res.status(400).json({ success: false, message: 'Invalid option' });
+          chosenOptions.push(chosen);
+        }
+      } else if (option_id !== null && option_id !== undefined) {
+        const chosen = opts.find(o => Number(o.id) === Number(option_id));
+        if (!chosen) return res.status(400).json({ success: false, message: 'Invalid option' });
+        chosenOptions.push(chosen);
+      }
+      if (chosenOptions.length > 0) {
+        isCorrect = chosenOptions.some(o => !!o.is_correct);
+      } else if (answer_text !== undefined && answer_text !== null && q.answer_text !== undefined && q.answer_text !== null) {
+        const left = String(answer_text).trim();
+        const right = String(q.answer_text).trim();
+        isCorrect = q.answer_is_number
+          ? parseFloat(left) === parseFloat(right)
+          : left.toLowerCase() === right.toLowerCase();
+        scored = true;
+      }
+
+      graded = {
+        question_id: q.id,
+        is_correct: isCorrect,
+        correct_option_id: correctOpt ? correctOpt.id : null,
+        scored,
+      };
+    }
+
+    // One answer per question per session (blocks score farming / replays).
+    const [prev] = await db.query(
+      'SELECT is_correct FROM player_answers WHERE session_id = ? AND question_id = ? LIMIT 1',
+      [session.id, graded.question_id]
+    );
+    if (prev.length > 0) {
+      return res.json({
+        success: true,
+        is_correct: !!prev[0].is_correct,
+        duplicate: true,
+      });
+    }
+
     const storeOptionIds = Array.isArray(option_ids) ? JSON.stringify(option_ids) : (option_ids ? JSON.stringify([option_ids]) : null);
     await db.query(
       'INSERT INTO player_answers (session_id, question_id, option_id, option_ids, answer_text, is_correct, question_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [session.id, question_id, option_id || null, storeOptionIds, answer_text || null, is_correct === true ? 1 : 0, question_type || null]
+      [session.id, graded.question_id, option_id || null, storeOptionIds, answer_text || null, graded.is_correct ? 1 : 0, question_type || null]
     );
-    if (question_type === 'right_wrong' && is_correct) {
-      await db.query('UPDATE player_sessions SET score = score + 1 WHERE id = ?', [session.id]);
-    }
-    if (question_type === 'right_wrong') {
+
+    if (graded.scored) {
       await db.query('UPDATE player_sessions SET total_scoreable = total_scoreable + 1 WHERE id = ?', [session.id]);
+      if (graded.is_correct) {
+        await db.query('UPDATE player_sessions SET score = score + 1 WHERE id = ?', [session.id]);
+      }
     }
-    res.json({ success: true });
+
+    // Do not expose the answer key (correct_option_id). The server has already
+    // graded the answer; the client only needs the result.
+    res.json({ success: true, is_correct: graded.is_correct });
   } catch (err) {
     console.error('Answer error:', err);
     sendError(res, err);
@@ -1334,17 +1499,36 @@ router.post('/session/answer', async (req, res) => {
 });
 
 // ── Crossword word answer ─────────────────────────────────────────────────────
+// Correctness is computed from the stored word; the client's is_correct flag is
+// ignored. A word only ever scores once per session.
 router.post('/session/crossword-answer', async (req, res) => {
-  const { session_token, crossword_word_id, answer_text, is_correct } = req.body;
+  const { session_token, crossword_word_id, answer_text } = req.body;
   try {
+    if (!session_token) return res.status(400).json({ success: false, message: 'session_token is required' });
     const [sessions] = await db.query('SELECT * FROM player_sessions WHERE session_token = ?', [session_token]);
     if (sessions.length === 0) return res.status(404).json({ success: false, message: 'Session not found' });
     const session = sessions[0];
 
+    const [words] = await db.query(
+      'SELECT id, word_text FROM crossword_words WHERE id = ? AND game_id = ?',
+      [crossword_word_id, session.game_id]
+    );
+    if (words.length === 0) return res.status(400).json({ success: false, message: 'Invalid crossword word' });
+
+    const isCorrect = String(answer_text || '').trim().toUpperCase() === String(words[0].word_text || '').toUpperCase();
+
     // Store using question_id slot (crossword_word_id maps to question_id column)
+    const [prev] = await db.query(
+      'SELECT is_correct FROM player_answers WHERE session_id = ? AND question_id = ? LIMIT 1',
+      [session.id, words[0].id]
+    );
+    if (prev.length > 0) {
+      return res.json({ success: true, is_correct: !!prev[0].is_correct, duplicate: true });
+    }
+
     await db.query(
-      'INSERT INTO player_answers (session_id, question_id, option_id, is_correct) VALUES (?, ?, ?, ?)',
-      [session.id, crossword_word_id, null, is_correct ? 1 : 0]
+      'INSERT INTO player_answers (session_id, question_id, option_id, answer_text, is_correct, question_type) VALUES (?, ?, ?, ?, ?, ?)',
+      [session.id, words[0].id, null, String(answer_text || '').slice(0, 500), isCorrect ? 1 : 0, 'crossword']
     );
 
     // Always count as scoreable; correct ones get a point
@@ -1352,13 +1536,112 @@ router.post('/session/crossword-answer', async (req, res) => {
       'UPDATE player_sessions SET total_scoreable = total_scoreable + 1 WHERE id = ?',
       [session.id]
     );
-    if (is_correct) {
+    if (isCorrect) {
       await db.query('UPDATE player_sessions SET score = score + 1 WHERE id = ?', [session.id]);
     }
 
-    res.json({ success: true });
+    res.json({ success: true, is_correct: isCorrect });
   } catch (err) {
     console.error('Crossword answer error:', err);
+    sendError(res, err);
+  }
+});
+
+// ── Crossword hint ────────────────────────────────────────────────────────────
+// The word list is masked in the public payload, so hints must be requested per
+// letter (or per word) and are only served when the game allows hints.
+router.post('/session/crossword-hint', async (req, res) => {
+  const { session_token, crossword_word_id, index, mode } = req.body;
+  try {
+    if (!session_token) return res.status(400).json({ success: false, message: 'session_token is required' });
+    const [sessions] = await db.query('SELECT * FROM player_sessions WHERE session_token = ?', [session_token]);
+    if (sessions.length === 0) return res.status(404).json({ success: false, message: 'Session not found' });
+    const session = sessions[0];
+
+    const [settings] = await db.query(
+      'SELECT allow_hints FROM crossword_settings WHERE game_id = ? LIMIT 1',
+      [session.game_id]
+    );
+    if (settings.length > 0 && Number(settings[0].allow_hints) === 0) {
+      return res.status(403).json({ success: false, message: 'Hints are disabled for this game' });
+    }
+
+    const [words] = await db.query(
+      'SELECT id, word_text FROM crossword_words WHERE id = ? AND game_id = ?',
+      [crossword_word_id, session.game_id]
+    );
+    if (words.length === 0) return res.status(400).json({ success: false, message: 'Invalid crossword word' });
+
+    const answer = String(words[0].word_text || '');
+    if (mode === 'word') {
+      return res.json({ success: true, word_text: answer });
+    }
+
+    const idx = Number(index);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= answer.length) {
+      return res.status(400).json({ success: false, message: 'Invalid letter index' });
+    }
+    res.json({ success: true, index: idx, letter: answer[idx] });
+  } catch (err) {
+    console.error('Crossword hint error:', err);
+    sendError(res, err);
+  }
+});
+
+// ── Spin result ───────────────────────────────────────────────────────────────
+// The winning segment (and therefore any coupon/prize) is chosen server-side.
+// The browser only receives the outcome once its session has actually spun.
+router.post('/session/spin', async (req, res) => {
+  const { session_token } = req.body;
+  try {
+    if (!session_token) return res.status(400).json({ success: false, message: 'session_token is required' });
+    const [sessions] = await db.query('SELECT * FROM player_sessions WHERE session_token = ?', [session_token]);
+    if (sessions.length === 0) return res.status(404).json({ success: false, message: 'Session not found' });
+    const session = sessions[0];
+
+    const [gameRows] = await db.query('SELECT category FROM games WHERE id = ?', [session.game_id]);
+    if (gameRows[0]?.category !== 'spin') {
+      return res.status(400).json({ success: false, message: 'Not a spin game' });
+    }
+
+    const [settingsRows] = await db.query('SELECT spin_mode FROM spin_settings WHERE game_id = ?', [session.game_id]);
+    const spinMode = settingsRows[0]?.spin_mode || 'once';
+
+    let data = {};
+    try { data = typeof session.player_data === 'string' ? JSON.parse(session.player_data || '{}') : (session.player_data || {}); } catch {}
+    if (spinMode !== 'unlimited' && data.spin_result) {
+      return res.status(409).json({ success: false, already_spun: true, message: 'You have already spun' });
+    }
+
+    const [segments] = await db.query(
+      'SELECT * FROM spin_segments WHERE game_id = ? ORDER BY segment_order',
+      [session.game_id]
+    );
+    if (segments.length === 0) return res.status(400).json({ success: false, message: 'No segments configured' });
+
+    const total = segments.reduce((sum, seg) => sum + (Number(seg.weight) || 1), 0) || segments.length;
+    let rand = Math.random() * total;
+    let winner = segments[segments.length - 1];
+    for (const seg of segments) {
+      rand -= (Number(seg.weight) || 1);
+      if (rand <= 0) { winner = seg; break; }
+    }
+
+    const result = {
+      segment_id: winner.id,
+      label: winner.label,
+      segment_type: winner.segment_type,
+      prize_description: winner.prize_description || null,
+      coupon_code: winner.coupon_code || null,
+      win_message: winner.win_message || null,
+      lose_message: winner.lose_message || null,
+    };
+    data.spin_result = result;
+    await db.query('UPDATE player_sessions SET player_data = ? WHERE id = ?', [JSON.stringify(data), session.id]);
+
+    res.json({ success: true, ...result, won: winner.segment_type === 'prize' });
+  } catch (err) {
+    console.error('Spin result error:', err);
     sendError(res, err);
   }
 });
@@ -1386,17 +1669,24 @@ router.post('/session/:token/claim', async (req, res) => {
     }
 
     let pc_awarded_now = false;
+    let pc_reward = null;
     let score_info = null;
     if (session.completed) {
-      pc_awarded_now = await awardPCOnce(session);
+      try {
+        pc_reward = await awardGameCompletionReward(session);
+        pc_awarded_now = pc_reward.rewarded === true;
+      } catch (err) {
+        console.error('❌ Claim PromoCoins award error:', err.message);
+        pc_reward = { success: false, rewarded: false, reason: 'internal_error' };
+      }
       const finalScore = parseInt(session.score, 10) || 0;
       if (finalScore > 0) {
-        try { score_info = await recordBestScore(playerId, session.game_id, finalScore); }
+        try { score_info = await recordBestScore({ promoPlayerId: playerId, deviceId: session.device_id }, session.game_id, finalScore); }
         catch (err) { console.error('Claim best-score error:', err.message); }
       }
     }
 
-    res.json({ success: true, claimed: true, already_claimed: wasAlreadyClaimed, pc_awarded: pc_awarded_now, score_info });
+    res.json({ success: true, claimed: true, already_claimed: wasAlreadyClaimed, pc_awarded: pc_awarded_now, pc_reward, score_info });
   } catch (err) {
     console.error('Claim session error:', err);
     sendError(res, err);
@@ -1404,16 +1694,25 @@ router.post('/session/:token/claim', async (req, res) => {
 });
 
 // ── Per-game high score info (all-time + caller's personal best) ─────────────
+// Personal best resolves via the logged-in player (Bearer) falling back to the
+// guest ?device_id= query param, so unregistered players also see their own best.
 router.get('/game/:id/score-info', async (req, res) => {
   try {
     const [rows] = await db.query('SELECT high_score FROM games WHERE id = ?', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ success: false, message: 'Game not found' });
     const playerId = getPromoPlayerId(req);
+    const deviceId = typeof req.query.device_id === 'string' ? req.query.device_id : null;
     let player_best = null;
     if (playerId) {
       const [best] = await db.query(
-        'SELECT best_score FROM player_best_scores WHERE promo_player_id = ? AND game_id = ?',
+        'SELECT best_score FROM player_best_scores WHERE player_id = ? AND game_id = ?',
         [playerId, req.params.id]
+      );
+      player_best = best.length ? best[0].best_score : null;
+    } else if (deviceId) {
+      const [best] = await db.query(
+        'SELECT best_score FROM player_best_scores WHERE device_id = ? AND game_id = ?',
+        [deviceId, req.params.id]
       );
       player_best = best.length ? best[0].best_score : null;
     }
@@ -1423,21 +1722,79 @@ router.get('/game/:id/score-info', async (req, res) => {
   }
 });
 
+// POST /api/play/record-score — lightweight global high score recording for
+// arcade games that report a numeric score without a form/email completion
+// flow. Mirrors session/complete high-score handling (games.high_score is the
+// all-time record across every player). Optional device_id / Bearer player
+// token also maintains the caller's personal best.
+router.post('/record-score', async (req, res) => {
+  try {
+    const gameId = parseInt(req.body.game_id, 10);
+    const rawScore = parseInt(req.body.score, 10);
+    if (!gameId || isNaN(rawScore) || rawScore <= 0) {
+      return res.status(400).json({ success: false, message: 'Valid game_id and positive score are required' });
+    }
+    const [gRows] = await db.query('SELECT id FROM games WHERE id = ?', [gameId]);
+    if (gRows.length === 0) return res.status(404).json({ success: false, message: 'Game not found' });
+    const deviceId = typeof req.body.device_id === 'string' && req.body.device_id ? req.body.device_id : null;
+    const info = await recordBestScore(
+      { promoPlayerId: getPromoPlayerId(req), deviceId },
+      gameId,
+      Math.min(Math.floor(rawScore), 1000000000)
+    );
+    res.json({ success: true, high_score: info.high_score, player_best: info.player_best, is_new_best: info.is_new_best });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 router.post('/session/complete', async (req, res) => {
   const { session_token, score, player_data } = req.body;
   try {
+    if (!session_token) return res.status(400).json({ success: false, message: 'session_token is required' });
     const [sessions] = await db.query('SELECT * FROM player_sessions WHERE session_token = ?', [session_token]);
     if (sessions.length === 0) return res.status(404).json({ success: false, message: 'Session not found' });
 
     const session = sessions[0];
 
-    // Merge player_data
-    let existingData = typeof session.player_data === 'string' ? JSON.parse(session.player_data) : (session.player_data || {});
+    // Idempotent: a completed session can never be completed (and rewarded /
+    // redeemed) twice. Return the stored result instead of re-running hooks.
+    if (session.completed) {
+      const [gRows] = await db.query('SELECT redirect_url FROM games WHERE id = ?', [session.game_id]);
+      let stored = {};
+      try { stored = typeof session.player_data === 'string' ? JSON.parse(session.player_data || '{}') : (session.player_data || {}); } catch {}
+      return res.json({
+        success: true,
+        session,
+        email_sent: session.email_sent === 1,
+        score_info: null,
+        pc_reward: { success: true, rewarded: false, reason: 'already_completed' },
+        redirect_url: gRows[0]?.redirect_url || null,
+        spin_result: stored.spin_result || null,
+      });
+    }
+
+    const [gameRows] = await db.query('SELECT category FROM games WHERE id = ?', [session.game_id]);
+    const category = gameRows[0]?.category || null;
+
+    // Merge player_data; server-authoritative spin outcome always wins.
+    let existingData = {};
+    try { existingData = typeof session.player_data === 'string' ? JSON.parse(session.player_data || '{}') : (session.player_data || {}); } catch {}
     const mergedData = { ...existingData, ...(player_data || {}) };
+    if (existingData.spin_result) mergedData.spin_result = existingData.spin_result;
+
+    // Quiz/crossword scores are maintained by the DB-graded answer endpoints.
+    // Arcade scores still come from the client, but are clamped to a safe range.
+    const trustClientScore = !['quiz', 'crossword'].includes(category);
+    const effectiveScore = trustClientScore
+      ? Math.min(Math.max(parseInt(score, 10) || 0, 0), 1000000000)
+      : (parseInt(session.score, 10) || 0);
+
+    session.score = effectiveScore;
 
     await db.query(
       'UPDATE player_sessions SET completed = 1, completed_at = NOW(), score = ?, player_data = ? WHERE id = ?',
-      [score !== undefined ? score : session.score, JSON.stringify(mergedData), session.id]
+      [effectiveScore, JSON.stringify(mergedData), session.id]
     );
 
     const [games]          = await db.query('SELECT * FROM games WHERE id = ?', [session.game_id]);
@@ -1475,65 +1832,7 @@ router.post('/session/complete', async (req, res) => {
       }
     } catch {}
 
-    // ── Allocate generated code BEFORE email so it can be included ──
-    let generatedCode = null;
-    try {
-      if (gameSettings.code_generation_enabled) {
-        let existing = await getExistingCode(session.game_id, session.id);
-        if (existing) {
-          generatedCode = existing.generated_code;
-        } else {
-          const result = await allocateNextCode(session.game_id, {
-            code_from: gameSettings.code_from,
-            code_to: gameSettings.code_to,
-            submission_id: session.id,
-            user_id: session.promo_player_id || null,
-          });
-          if (result.code) generatedCode = result.code;
-          else if (result.error) console.error('Code allocation error:', result.error);
-          else if (result.exhausted) console.warn('Code range exhausted for game', session.game_id);
-        }
-      }
-    } catch (codeErr) {
-      console.error('Code generation error:', codeErr.message);
-    }
-
-    // --- Voucher offers reward ---
-    let rewardVoucher = session.reward_voucher || null;
-    try {
-      if (gameSettings.voucher_offers_enabled) {
-        if (!rewardVoucher) {
-          let items = [];
-          try { items = JSON.parse(gameSettings.voucher_items || '[]'); } catch (_) { items = []; }
-          items = Array.isArray(items) ? items.map(v => ({ voucher: String(v?.voucher || '').trim(), probability: Number(v?.probability) || 0 })).filter(v => v.voucher) : [];
-          if (!items.length) {
-            items = String(gameSettings.voucher_offers || '').split(',').map(s => s.trim()).filter(Boolean).map(v => ({ voucher: v, probability: 0 }));
-          }
-          if (items.length) {
-            const hasProb = items.some(v => v.probability > 0);
-            if (hasProb) {
-              const total = items.reduce((s, v) => s + (v.probability > 0 ? v.probability : 0), 0);
-              let rand = Math.random() * (total || 1);
-              rewardVoucher = items[items.length - 1].voucher;
-              for (const v of items) {
-                if (v.probability <= 0) continue;
-                rand -= v.probability;
-                if (rand <= 0) { rewardVoucher = v.voucher; break; }
-              }
-            } else {
-              rewardVoucher = items[Math.floor(Math.random() * items.length)].voucher;
-            }
-            await db.query('UPDATE player_sessions SET reward_voucher = ? WHERE id = ?', [rewardVoucher, session.id]);
-          }
-        }
-      } else {
-        rewardVoucher = null;
-      }
-    } catch (vErr) {
-      console.error('Voucher offer error:', vErr.message);
-    }
-
-    if (emailEnabled && templateOk && playerEmail && !session.email_sent) {
+    if (emailEnabled && templateOk && playerEmail) {
       const template = emailTemplates[0];
       const scoreText = session.total_scoreable > 0
         ? `You scored <strong>${session.score} out of ${session.total_scoreable}</strong>.` : '';
@@ -1556,24 +1855,22 @@ router.post('/session/complete', async (req, res) => {
         .replace(/\{\{performance_message\}\}/g, perfMsg)
         .replace(/\{\{website_link\}\}/g, 'https://www.thirdwavecoffeeroasters.com/')
         .replace(/\{\{code\}\}/g, isGuestPlayer ? (redemptionCode || '') : '')
-        .replace(/\{\{redemption_code\}\}/g, isGuestPlayer ? (redemptionCode || '') : '')
-        .replace(/\{\{generated_code\}\}/g, generatedCode || '')
-        .replace(/\{\{voucher\}\}/g, rewardVoucher || '')
-        .replace(/\{\{reward_voucher\}\}/g, rewardVoucher || '');
+        .replace(/\{\{redemption_code\}\}/g, isGuestPlayer ? (redemptionCode || '') : '');
 
-      const htmlEmail = (template.use_full_body == 1 || template.use_full_body === true)
-        ? (bodyContent || '')
-        : `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+      const htmlEmail = `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
         <body style="margin:0;padding:0;background:#f4f4f4;font-family:Arial,sans-serif;">
         <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4;padding:20px 0;">
           <tr><td align="center">
             <table width="600" cellpadding="0" cellspacing="0"
               style="background:#fff;border-radius:12px;overflow:hidden;max-width:600px;width:100%;">
               <tr><td style="background:${template.header_color||'#6366f1'};padding:32px 40px;text-align:center;">
-                <h1 style="margin:0;color:#fff;font-size:24px;">${template.header_text||'Congratulations!'}</h1>
+                <h1 style="margin:0;color:#fff;font-size:24px;">${template.header_text||'🎉 Congratulations!'}</h1>
               </td></tr>
               <tr><td style="padding:32px 40px;">
-                ${bodyContent ? `<div style="color:#555;">${bodyContent}</div>` : `<p style="font-size:16px;color:#333;">Hi <strong>${playerName}</strong>, You have completed the game!</p>`}
+                <p style="font-size:18px;color:#1a1a2e;margin:0 0 16px;">Hi <strong>${playerName}</strong>,</p>
+                ${scoreText ? `<p style="font-size:16px;color:#333;">${scoreText}</p>` : ''}
+                <p style="font-size:16px;color:#333;">You have completed the game!</p>
+                ${bodyContent ? `<div style="margin-top:16px;color:#555;">${bodyContent}</div>` : ''}
               </td></tr>
               ${template.footer_text ? `<tr><td style="background:#f8f8f8;padding:20px 40px;text-align:center;color:#888;font-size:14px;">${template.footer_text}</td></tr>` : ''}
             </table>
@@ -1590,7 +1887,7 @@ router.post('/session/complete', async (req, res) => {
           auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
           tls: { rejectUnauthorized: false },
         });
-        transporter.sendMail({
+        await transporter.sendMail({
           from: `"${template.sender_name||'Quiz Platform'}" <${template.sender_email||process.env.SMTP_USER}>`,
           to: playerEmail,
           subject: (template.subject||'You completed the game! 🎉').replace(/\{\{name\}\}/g, playerName),
@@ -1609,26 +1906,29 @@ router.post('/session/complete', async (req, res) => {
     }
 
     // ── Award Promo Coins (PC) on game completion ──
-    const game = games[0];
-    if (session.promo_player_id && !session.pc_awarded && game) {
-      const pcAmount = game.game_type === 'branded' ? 50 : 10;
-      await db.query(
-        'UPDATE promo_players SET pc_balance = pc_balance + ? WHERE id = ?',
-        [pcAmount, session.promo_player_id]
-      );
-      await db.query(
-        'INSERT INTO pc_transactions (player_id, type, points, game_id, note) VALUES (?, ?, ?, ?, ?)',
-        [session.promo_player_id, 'earn', pcAmount, session.game_id, `Completed: ${game.name}`]
-      );
-      await db.query('UPDATE player_sessions SET pc_awarded = 1 WHERE id = ?', [session.id]);
+    // Central, transactional and idempotent: the reward amount is derived from
+    // the trusted DB games.game_type, never from the client. The result is
+    // echoed to the frontend so it can animate the coin fly + wallet update.
+    let pcReward = null;
+    try {
+      pcReward = await awardGameCompletionReward(session);
+    } catch (err) {
+      console.error('❌ PromoCoins award error:', err.message);
+      pcReward = { success: false, rewarded: false, reason: 'internal_error' };
     }
 
     // ── High scores: per-player best + all-time high (score reported games) ──
+    // Records for logged-in players (promo_player_id) AND guests (device_id),
+    // as long as a positive score was reported. games.high_score always updated.
     let scoreInfo = null;
-    const finalScore = parseInt(score !== undefined ? score : session.score, 10) || 0;
-    if (session.promo_player_id && finalScore > 0) {
+    const finalScore = parseInt(session.score, 10) || 0;
+    if (finalScore > 0 && (session.promo_player_id || session.device_id)) {
       try {
-        scoreInfo = await recordBestScore(session.promo_player_id, session.game_id, finalScore);
+        scoreInfo = await recordBestScore(
+          { promoPlayerId: session.promo_player_id, deviceId: session.device_id },
+          session.game_id,
+          finalScore
+        );
       } catch (err) {
         console.error('Best score update error:', err.message);
       }
@@ -1676,11 +1976,7 @@ router.post('/session/complete', async (req, res) => {
 
       if (resolvedBoId) {
         const isPlayer = !!session.promo_player_id;
-        // Reuse the quiz-generated code (e.g. FL0042) when code generation is on,
-        // otherwise fall back to a random 6-digit code.
-        const code = (gameSettings.code_generation_enabled && generatedCode)
-          ? generatedCode
-          : String(Math.floor(100000 + Math.random() * 900000));
+        const code = String(Math.floor(100000 + Math.random() * 900000));
 
         const phoneKey = Object.keys(playerData).find(k => /phone|mobile|whatsapp|contact/i.test(k));
         const playerPhone = phoneKey ? String(playerData[phoneKey]) : '';
@@ -1700,7 +1996,7 @@ router.post('/session/complete', async (req, res) => {
         const gameName = games[0]?.name || 'a game';
 
         // Send email 1: Guest offer with code (only for guests, not players)
-        if (!isPlayer && playerEmail && emailSettings.guest_offer?.enabled !== false && !session.email_sent) {
+        if (!isPlayer && playerEmail && emailSettings.guest_offer?.enabled !== false) {
           try {
             const transporter = nodemailer.createTransport({
               host: process.env.SMTP_HOST, port: parseInt(process.env.SMTP_PORT || '587', 10),
@@ -1712,10 +2008,8 @@ router.post('/session/complete', async (req, res) => {
               .replace(/\{\{code\}\}/g, code)
               .replace(/\{\{name\}\}/g, playerName)
               .replace(/\{\{player_name\}\}/g, playerName)
-              .replace(/\{\{game_name\}\}/g, gameName)
-              .replace(/\{\{voucher\}\}/g, rewardVoucher || '')
-              .replace(/\{\{reward_voucher\}\}/g, rewardVoucher || '');
-            transporter.sendMail({
+              .replace(/\{\{game_name\}\}/g, gameName);
+            await transporter.sendMail({
               from: `"PromoGames" <${process.env.SMTP_USER}>`,
               to: playerEmail,
               subject: (emailSettings.guest_offer?.subject || 'Your reward code 🎁').replace(/\{\{name\}\}/g, playerName),
@@ -1740,22 +2034,20 @@ router.post('/session/complete', async (req, res) => {
               .replace(/\{\{code\}\}/g, code)
               .replace(/\{\{player_name\}\}/g, playerName)
               .replace(/\{\{name\}\}/g, playerName)
-               .replace(/\{\{game_name\}\}/g, gameName)
-               .replace(/\{\{bo_name\}\}/g, 'Owner')
-               .replace(/\{\{voucher\}\}/g, rewardVoucher || '')
-               .replace(/\{\{reward_voucher\}\}/g, rewardVoucher || '');
+              .replace(/\{\{game_name\}\}/g, gameName)
+              .replace(/\{\{bo_name\}\}/g, 'Owner');
             const subject = (emailSettings.bo_notification?.subject || 'New play at your location 🎮')
               .replace(/\{\{player_name\}\}/g, playerName)
               .replace(/\{\{game_name\}\}/g, gameName);
-            transporter.sendMail({
+            await transporter.sendMail({
               from: `"PromoGames" <${process.env.SMTP_USER}>`,
               to: boEmail,
               subject,
               html,
               headers: {
-                'Message-ID': `<bo-${resolvedBoId}-game-${session.game_id}@promogames>`,
-                'In-Reply-To': `<bo-${resolvedBoId}-game-${session.game_id}@promogames>`,
-                'References': `<bo-${resolvedBoId}-game-${session.game_id}@promogames>`,
+                'Message-ID': `<bo-${boGames[0].business_owner_id}-game-${session.game_id}@promogames>`,
+                'In-Reply-To': `<bo-${boGames[0].business_owner_id}-game-${session.game_id}@promogames>`,
+                'References': `<bo-${boGames[0].business_owner_id}-game-${session.game_id}@promogames>`,
               },
             });
             console.log(`✅ BO notification sent to ${boEmail} for ${playerName}`);
@@ -1773,10 +2065,9 @@ router.post('/session/complete', async (req, res) => {
       session: updatedSession[0],
       email_sent: emailSent,
       score_info: scoreInfo,
-      redirect_url: game?.redirect_url || null,
-      generated_code: generatedCode,
-      reward_voucher: rewardVoucher,
-      voucher_message: gameSettings.voucher_message || null,
+      pc_reward: pcReward,
+      redirect_url: games[0]?.redirect_url || null,
+      spin_result: mergedData.spin_result || null,
     });
   } catch (err) {
     console.error('Complete session error:', err);
@@ -1835,8 +2126,6 @@ router.get('/play-page-games', async (req, res) => {
     `);
 
     const allGames = [...branded, ...promoGames];
-    // Play counts change constantly but slowly — let repeat visits skip the network
-    res.set('Cache-Control', 'public, max-age=30');
     res.json({ success: true, games: allGames, featured: branded, promogames: promoGames });
   } catch (err) {
     sendError(res, err);
@@ -1900,6 +2189,20 @@ router.get('/:gameName', async (req, res) => {
     if (!allRows[0].is_active) return res.status(403).json({ success: false, message: 'This game is currently inactive' });
 
     const game = allRows[0];
+
+    // Expose the all-time (global) high score to every game payload so game
+    // player pages can show the true record instead of a per-player best.
+    const _sendJson = res.json.bind(res);
+    res.json = (body) => {
+      if (body && typeof body === 'object' && body.game) {
+        sanitizeGamePayload(body.game);
+        if (typeof body.game.high_score !== 'number') {
+          body.game.high_score = Number(game.high_score) || 0;
+        }
+      }
+      return _sendJson(body);
+    };
+
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const toAbs = (url) => {
       if (!url) return null;
@@ -1914,7 +2217,7 @@ router.get('/:gameName', async (req, res) => {
       const [cwFormFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = cwSettings[0] ? { ...cwSettings[0] } : {};
       if (settings.allow_hints === undefined || settings.allow_hints === null) settings.allow_hints = 1;
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url']) {
@@ -1927,6 +2230,7 @@ router.get('/:gameName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, words: cwWords, soundMap, formFields: cwFormFields, questions: [],
         },
       });
@@ -1936,11 +2240,10 @@ router.get('/:gameName', async (req, res) => {
     if (game.category === 'spin') {
       const [spinSettings] = await db.query('SELECT * FROM spin_settings WHERE game_id = ?', [game.id]);
       const [spinSegments] = await db.query('SELECT * FROM spin_segments WHERE game_id = ? ORDER BY segment_order', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = spinSettings[0] ? { ...spinSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -1956,6 +2259,7 @@ router.get('/:gameName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, segments: spinSegments, formFields, soundMap,
         },
       });
@@ -1964,11 +2268,10 @@ router.get('/:gameName', async (req, res) => {
     // ── SNAKE & LADDER branch ────────────────────────────────────────────────
     if (game.category === 'snakeandladder') {
       const [gameSettings] = await db.query('SELECT * FROM snake_ladder_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -1980,6 +2283,7 @@ router.get('/:gameName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -1988,11 +2292,10 @@ router.get('/:gameName', async (req, res) => {
     // ── LUDO branch ──────────────────────────────────────────────────────────
     if (game.category === 'ludo') {
       const [gameSettings] = await db.query('SELECT * FROM ludo_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -2004,6 +2307,7 @@ router.get('/:gameName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -2012,11 +2316,10 @@ router.get('/:gameName', async (req, res) => {
     // ── Carrom branch ─────────────────────────────────────────────────────────
     if (['Carrom', 'carrom'].includes(game.category)) {
       const [gameSettings] = await db.query('SELECT * FROM Carrom_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -2028,6 +2331,7 @@ router.get('/:gameName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -2036,11 +2340,10 @@ router.get('/:gameName', async (req, res) => {
     // ── TIC TAC TOE MULTIPLAYER branch ───────────────────────────────────────
     if (game.category === 'tictactoemultiplayer') {
       const [gameSettings] = await db.query('SELECT * FROM tictactoe_multi_settings WHERE game_id = ?', [game.id]);
-      let [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
-    formFields = formFields.map(f => ({ ...f, field_options: (() => { if (Array.isArray(f.field_options)) return f.field_options; try { return JSON.parse(f.field_options || '[]') } catch { return [] } })() }));
+      const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
       const [sounds] = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
       const soundMap = {};
-      for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+      for (const s of sounds) soundMap[s.id] = toAbs(s.url);
       const settings = gameSettings[0] ? { ...gameSettings[0] } : {};
       for (const f of ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url']) {
         if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
@@ -2052,6 +2355,7 @@ router.get('/:gameName', async (req, res) => {
           description: game.description, redirect_url: game.redirect_url,
           client_logo: toAbs(game.client_logo), company_name: game.company_name,
           game_type: game.game_type,
+          force_login: game.force_login,
           settings, formFields, soundMap, questions: [],
         },
       });
@@ -2077,10 +2381,9 @@ router.get('/:gameName', async (req, res) => {
       q.options = options;
     }
     const soundMap = {};
-    for (const s of sounds) soundMap[s.id] = toAbs(s.url || s.file_url);
+    for (const s of sounds) soundMap[s.id] = toAbs(s.url);
     const rawSettings = settingsRows[0] || {};
     const safeSettings = { ...rawSettings };
-    applyQuizSoundFallback(safeSettings, questions, sounds);
     for (const f of ['bg_image_url','thankyou_bg_image_url','game_logo_url','intro_video_url']) {
       if (safeSettings[f]) safeSettings[f] = toAbs(safeSettings[f]);
     }
@@ -2108,9 +2411,10 @@ router.get('/:gameName', async (req, res) => {
       game: {
         id: game.id, name: game.name, category: game.category,
         description: game.description, redirect_url: game.redirect_url,
-        client_logo: toAbs(game.client_logo), company_name: game.company_name,
-        game_type: game.game_type,
-        intro_video: introVideo, media_list: mediaList,
+         client_logo: toAbs(game.client_logo), company_name: game.company_name,
+         game_type: game.game_type,
+         force_login: game.force_login,
+         intro_video: introVideo, media_list: mediaList,
         settings: safeSettings, formFields, questions, soundMap,
       },
     });

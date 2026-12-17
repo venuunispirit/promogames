@@ -5,8 +5,7 @@
   "description": "PromoGames — quiz, crossword, spin wheel platform",
   "workspaces": [
     "apps/*",
-    "packages/*",
-    "features/*"
+    "packages/*"
   ],
   "scripts": {
     "dev:backend": "npm run dev -w apps/backend",
@@ -15,7 +14,10 @@
     "build:frontend": "npm run build -w apps/frontend",
     "build": "npm run build:frontend",
     "start": "node apps/backend/server.js",
-    "init-db": "node apps/backend/config/initDB.js"
+    "init-db": "node apps/backend/config/initDB.js",
+    "db:migrate:optimized": "node apps/backend/scripts/migrate-to-optimized-db.js",
+    "db:migrate:optimized:dry": "node apps/backend/scripts/migrate-to-optimized-db.js --dry-run",
+    "db:cutover:optimized": "node apps/backend/scripts/cutover-to-optimized-db.js"
   },
   "engines": {
     "node": ">=18"

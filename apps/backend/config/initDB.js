@@ -43,13 +43,13 @@ async function initDB() {
     charset: 'utf8mb4'
   });
 
-  console.log('ðŸ”§ Initializing database...');
+  console.log('🔧 Initializing database...');
   const dbName = env.DB_NAME;
 
   await safeQuery(connection, `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`, 'Database ready');
   await connection.query(`USE \`${dbName}\``);
 
-  console.log('ðŸ“¦ Creating base tables...');
+  console.log('📦 Creating base tables...');
 
   /* USERS */
   await safeQuery(connection, `
@@ -117,7 +117,7 @@ async function initDB() {
     )
   `, 'options table');
 
-  console.log('ðŸš€ Running migrations...');
+  console.log('🚀 Running migrations...');
 
   /* CLIENTS */
   await safeQuery(connection, `
@@ -226,7 +226,7 @@ async function initDB() {
   `, 'player_answers table');
 
   /* ── NEW: CROSSWORD TABLES ── */
-  console.log('ðŸ”¤ Creating crossword tables...');
+  console.log('🔤 Creating crossword tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS crossword_words (
@@ -276,7 +276,7 @@ async function initDB() {
   `, 'crossword_settings table');
 
   /* ── MEMORY MATCH TABLES ── */
-  console.log('ðŸ§© Creating memory match tables...');
+  console.log('🧩 Creating memory match tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS memory_settings (
@@ -352,7 +352,7 @@ async function initDB() {
   `, 'memory_tiles table');
 
   /* ── MATH TABLES ── */
-  console.log('ðŸ”¢ Creating math tables...');
+  console.log('🔢 Creating math tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS math_settings (
@@ -377,10 +377,6 @@ async function initDB() {
       description_color VARCHAR(20) DEFAULT '#888888',
       intro_text TEXT,
       outro_text TEXT,
-      outro_text_color VARCHAR(20) DEFAULT '#1a1a2e',
-      bg_image_url VARCHAR(500),
-      thankyou_bg_image_url VARCHAR(500),
-      game_logo_url VARCHAR(500),
       bg_color VARCHAR(20) DEFAULT '#f0fdf4',
       primary_color VARCHAR(20) DEFAULT '#22c55e',
       font_family VARCHAR(100) DEFAULT 'DM Sans',
@@ -401,12 +397,6 @@ async function initDB() {
     )
   `, 'math_settings table');
 
-  /* math_settings — visual + image columns (additive, for existing DBs) */
-  await addColumn(connection, 'math_settings', 'outro_text_color', "VARCHAR(20) DEFAULT '#1a1a2e'");
-  await addColumn(connection, 'math_settings', 'bg_image_url', 'VARCHAR(500)');
-  await addColumn(connection, 'math_settings', 'thankyou_bg_image_url', 'VARCHAR(500)');
-  await addColumn(connection, 'math_settings', 'game_logo_url', 'VARCHAR(500)');
-
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS math_progress (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -424,7 +414,7 @@ async function initDB() {
   `, 'math_progress table');
 
   /* ── MAZE TABLES ── */
-  console.log('ðŸ—ºï¸ Creating maze tables...');
+  console.log('🗺️ Creating maze tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS maze_settings (
@@ -486,6 +476,69 @@ async function initDB() {
     )
   `, 'maze_progress table');
 
+  /* ── STICKMAZE TABLES ── */
+  console.log('🕹️ Creating stickmaze tables...');
+
+  await safeQuery(connection, `
+    CREATE TABLE IF NOT EXISTS stickmaze_settings (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      game_id INT UNIQUE,
+      total_levels INT DEFAULT 50,
+      grid_size_min INT DEFAULT 5,
+      grid_size_max INT DEFAULT 20,
+      show_timer TINYINT(1) DEFAULT 1,
+      time_limit_seconds INT DEFAULT 0,
+      collectible_count INT DEFAULT 3,
+      collectible_label VARCHAR(100) DEFAULT '★',
+      collectible_images JSON,
+      heading_1 VARCHAR(500),
+      heading_2 VARCHAR(500),
+      heading_3 VARCHAR(500),
+      heading_1_color VARCHAR(20) DEFAULT '#1a1a2e',
+      heading_2_color VARCHAR(20) DEFAULT '#666666',
+      heading_3_color VARCHAR(20) DEFAULT '#777777',
+      description_text TEXT,
+      description_color VARCHAR(20) DEFAULT '#888888',
+      intro_text TEXT,
+      outro_text TEXT,
+      bg_color VARCHAR(20) DEFAULT '#0f172a',
+      primary_color VARCHAR(20) DEFAULT '#6366f1',
+      wall_color VARCHAR(20) DEFAULT '#64748b',
+      path_color VARCHAR(20) DEFAULT '#ffffff',
+      font_family VARCHAR(100) DEFAULT 'DM Sans',
+      sound_collect_id INT DEFAULT NULL,
+      sound_complete_id INT DEFAULT NULL,
+      overlay_animation_in VARCHAR(50) DEFAULT 'flyFromBottom',
+      overlay_animation_out VARCHAR(50) DEFAULT 'flyToTop',
+      submit_button_text VARCHAR(500),
+      start_button_text VARCHAR(500),
+      continue_button_text VARCHAR(100) DEFAULT 'Continue →',
+      terms_enabled TINYINT(1) DEFAULT 0,
+      terms_text TEXT,
+      terms_url VARCHAR(500),
+      meta_description TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+    )
+  `, 'stickmaze_settings table');
+
+  await safeQuery(connection, `
+    CREATE TABLE IF NOT EXISTS stickmaze_progress (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      game_id INT NOT NULL,
+      session_token VARCHAR(255) NOT NULL,
+      current_level INT DEFAULT 1,
+      completed_levels JSON,
+      total_collectibles INT DEFAULT 0,
+      best_time INT DEFAULT NULL,
+      last_played_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE,
+      UNIQUE KEY unique_game_session (game_id, session_token)
+    )
+  `, 'stickmaze_progress table');
+
    /* ── MEMORY SETTINGS COLUMN MIGRATIONS (ensure ALL columns exist) ── */
   const memCols = [
     ['grid_rows', 'INT DEFAULT 4'],
@@ -523,7 +576,7 @@ async function initDB() {
   }
 
   /* ── JIGSAW PUZZLE TABLES ── */
-  console.log('ðŸ§© Creating jigsaw puzzle tables...');
+  console.log('🧩 Creating jigsaw puzzle tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS jigsaw_settings (
@@ -589,7 +642,7 @@ async function initDB() {
   await addColumn(connection, 'jigsaw_settings', 'submit_confirm_gif_url', 'VARCHAR(500)');
 
   /* ── WORD SEARCH TABLES ── */
-  console.log('ðŸ” Creating word search tables...');
+  console.log('🔍 Creating word search tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS wordsearch_settings (
@@ -645,7 +698,7 @@ async function initDB() {
   `, 'wordsearch_words table');
 
   /* ── POURING WATER TABLES ── */
-  console.log('ðŸ’§ Creating pouring water tables...');
+  console.log('💧 Creating pouring water tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS pouring_settings (
@@ -695,7 +748,7 @@ async function initDB() {
   `, 'pouring_settings table');
 
   /* ── SPEED TYPER TABLES ── */
-  console.log('⌨️ Creating speed typer tables...');
+  console.log('⌨️ Creating speed typer tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS typer_settings (
@@ -756,7 +809,7 @@ async function initDB() {
   `, 'typer_words table');
 
   /* ── SCREW & REVEAL TABLES ── */
-  console.log('ðŸ”© Creating screw & reveal tables...');
+  console.log('🔩 Creating screw & reveal tables...');
 
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS screw_settings (
@@ -815,228 +868,6 @@ async function initDB() {
     )
   `, 'screw_settings table');
 
-  /* ── SPOT REGISTRATION (QR-gated multi-station data collection) ──
-     A player registers once, then walks a set of physical stations. Each
-     station has a printed QR code; scanning it unlocks that station's form.
-     Used at medical camps (height/weight/BP desks) and similar walk-throughs.
-     station_code is the secret embedded in the printed QR and is NEVER sent
-     to the player before it is scanned. */
-  console.log('ðŸ“ Creating spot registration tables...');
-
-  await safeQuery(connection, `
-    CREATE TABLE IF NOT EXISTS spotreg_settings (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      game_id INT UNIQUE,
-      bg_color VARCHAR(20) DEFAULT '#f4f6ff',
-      primary_color VARCHAR(20) DEFAULT '#4F46E5',
-      font_family VARCHAR(100) DEFAULT 'DM Sans',
-      /* Registration screen */
-      heading_1 VARCHAR(500),
-      heading_2 VARCHAR(500),
-      heading_3 VARCHAR(500),
-      description_text TEXT,
-      heading_1_color VARCHAR(20) DEFAULT '#1a1a2e',
-      heading_2_color VARCHAR(20) DEFAULT '#666666',
-      heading_3_color VARCHAR(20) DEFAULT '#777777',
-      description_color VARCHAR(20) DEFAULT '#888888',
-      label_color VARCHAR(20) DEFAULT '#6b7280',
-      field_border_color VARCHAR(20) DEFAULT '#e5e7eb',
-      card_bg_color VARCHAR(20) DEFAULT '#ffffff',
-      card_radius VARCHAR(10) DEFAULT '20',
-      /* Station list screen */
-      stations_heading VARCHAR(500) DEFAULT 'Find your next station',
-      stations_subheading TEXT,
-      station_done_color VARCHAR(20) DEFAULT '#15803d',
-      bg_image_url VARCHAR(500),
-      game_logo_url VARCHAR(500),
-      station_bg_image_url VARCHAR(500),
-      thankyou_bg_image_url VARCHAR(500),
-      intro_text TEXT,
-      outro_text TEXT,
-      intro_text_color VARCHAR(20) DEFAULT NULL,
-      outro_text_color VARCHAR(20) DEFAULT NULL,
-      /* Buttons: text + colours are independently editable per button */
-      start_button_text VARCHAR(500) DEFAULT 'Start Registration',
-      start_button_text_color VARCHAR(20) DEFAULT '#ffffff',
-      start_button_bg_color VARCHAR(20) DEFAULT '#4F46E5',
-      scan_button_text VARCHAR(500) DEFAULT 'Scan Station QR Code',
-      scan_button_text_color VARCHAR(20) DEFAULT '#ffffff',
-      scan_button_bg_color VARCHAR(20) DEFAULT '#4F46E5',
-      submit_button_text VARCHAR(500) DEFAULT 'Save & Continue',
-      submit_button_text_color VARCHAR(20) DEFAULT '#ffffff',
-      submit_button_bg_color VARCHAR(20) DEFAULT '#4F46E5',
-      skip_button_text VARCHAR(500) DEFAULT 'Skip for now',
-      skip_button_text_color VARCHAR(20) DEFAULT '#6b7280',
-      skip_button_bg_color VARCHAR(20) DEFAULT 'transparent',
-      /* Thank-you screen */
-      thankyou_heading VARCHAR(500) DEFAULT 'All Stations Complete!',
-      thankyou_text TEXT,
-      thankyou_heading_color VARCHAR(20) DEFAULT '#1a1a2e',
-      thankyou_text_color VARCHAR(20) DEFAULT '#4b5563',
-      thankyou_summary_heading VARCHAR(500) DEFAULT 'Your entries',
-      show_entries_summary TINYINT(1) DEFAULT 1,
-      /* Kept for backwards compatibility with the original column names */
-      complete_heading VARCHAR(500) DEFAULT 'All Stations Complete!',
-      complete_text TEXT,
-      scan_hint_text VARCHAR(500) DEFAULT 'Point your camera at the QR code on this station.',
-      require_order TINYINT(1) DEFAULT 1,
-      require_qr TINYINT(1) DEFAULT 1,
-      show_progress TINYINT(1) DEFAULT 1,
-      allow_rescan TINYINT(1) DEFAULT 1,
-      terms_enabled TINYINT(1) DEFAULT 0,
-      terms_text TEXT,
-      terms_url VARCHAR(500),
-      meta_description TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
-    )
-  `, 'spotreg_settings table');
-
-  await safeQuery(connection, `
-    CREATE TABLE IF NOT EXISTS spotreg_stations (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      game_id INT NOT NULL,
-      station_name VARCHAR(255) NOT NULL,
-      station_code VARCHAR(40) UNIQUE,
-      station_order INT DEFAULT 0,
-      icon VARCHAR(16),
-      heading_1 VARCHAR(500),
-      description_text TEXT,
-      image_url VARCHAR(500),
-      is_active TINYINT(1) DEFAULT 1,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
-    )
-  `, 'spotreg_stations table');
-
-  await safeQuery(connection, `
-    CREATE TABLE IF NOT EXISTS spotreg_station_fields (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      station_id INT NOT NULL,
-      field_label VARCHAR(255),
-      field_type VARCHAR(50) DEFAULT 'text',
-      field_options JSON,
-      is_required TINYINT(1) DEFAULT 0,
-      field_order INT DEFAULT 0,
-      FOREIGN KEY (station_id) REFERENCES spotreg_stations(id) ON DELETE CASCADE
-    )
-  `, 'spotreg_station_fields table');
-
-  await safeQuery(connection, `
-    CREATE TABLE IF NOT EXISTS spotreg_progress (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      session_id INT NOT NULL,
-      station_id INT NOT NULL,
-      scanned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      completed_at TIMESTAMP NULL,
-      answers JSON,
-      UNIQUE KEY session_station (session_id, station_id),
-      FOREIGN KEY (session_id) REFERENCES player_sessions(id) ON DELETE CASCADE,
-      FOREIGN KEY (station_id) REFERENCES spotreg_stations(id) ON DELETE CASCADE
-    )
-  `, 'spotreg_progress table');
-
-  /* BMI RESULTS — computed once, at the end of a run, and never shown on the
-     thank-you screen; it exists so the emailed report is reproducible. */
-  await safeQuery(connection, `
-    CREATE TABLE IF NOT EXISTS spotreg_bmi (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      session_id INT UNIQUE,
-      bmi_value DECIMAL(5,2),
-      bmi_category VARCHAR(100),
-      bmi_percentile DECIMAL(5,2) NULL,
-      height_cm DECIMAL(6,2) NULL,
-      weight_kg DECIMAL(6,2) NULL,
-      age_years DECIMAL(4,1) NULL,
-      gender VARCHAR(20),
-      is_adult TINYINT(1) DEFAULT 1,
-      source JSON,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (session_id) REFERENCES player_sessions(id) ON DELETE CASCADE
-    )
-  `, 'spotreg_bmi table');
-
-  /* Design + email settings for this game type. Kept in its own table so the
-     generic email_templates flow (which is quiz-shaped) stays untouched. */
-  await safeQuery(connection, `
-    CREATE TABLE IF NOT EXISTS spotreg_email_settings (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      game_id INT UNIQUE,
-      is_enabled TINYINT(1) DEFAULT 0,
-      subject VARCHAR(500) DEFAULT 'Your Health Checkup Report',
-      sender_name VARCHAR(200) DEFAULT 'Health Camp',
-      sender_email VARCHAR(200),
-      header_text VARCHAR(500) DEFAULT 'ðŸ©º Your Health Report',
-      header_color VARCHAR(20) DEFAULT '#4F46E5',
-      body_html MEDIUMTEXT,
-      footer_text TEXT,
-      accent_color VARCHAR(20) DEFAULT '#4F46E5',
-      show_bmi_block TINYINT(1) DEFAULT 1,
-      show_entries_table TINYINT(1) DEFAULT 1,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
-    )
-  `, 'spotreg_email_settings table');
-
-  /* SPOTREG SETTINGS - additive columns. CREATE TABLE IF NOT EXISTS skips these
-     for games created before the redesign, so existing rows are migrated here. */
-  for (const [column, definition] of [
-    ['label_color', "VARCHAR(20) DEFAULT '#6b7280'"],
-    ['field_border_color', "VARCHAR(20) DEFAULT '#e5e7eb'"],
-    ['card_bg_color', "VARCHAR(20) DEFAULT '#ffffff'"],
-    ['card_radius', "VARCHAR(10) DEFAULT '20'"],
-    ['stations_heading', "VARCHAR(500) DEFAULT 'Find your next station'"],
-    ['stations_subheading', 'TEXT'],
-    ['station_done_color', "VARCHAR(20) DEFAULT '#15803d'"],
-    ['start_button_text_color', "VARCHAR(20) DEFAULT '#ffffff'"],
-    ['start_button_bg_color', "VARCHAR(20) DEFAULT '#4F46E5'"],
-    ['scan_button_text_color', "VARCHAR(20) DEFAULT '#ffffff'"],
-    ['scan_button_bg_color', "VARCHAR(20) DEFAULT '#4F46E5'"],
-    ['submit_button_text_color', "VARCHAR(20) DEFAULT '#ffffff'"],
-    ['submit_button_bg_color', "VARCHAR(20) DEFAULT '#4F46E5'"],
-    ['skip_button_text_color', "VARCHAR(20) DEFAULT '#6b7280'"],
-    ['skip_button_bg_color', "VARCHAR(20) DEFAULT 'transparent'"],
-    ['thankyou_heading', "VARCHAR(500) DEFAULT 'All Stations Complete!'"],
-    ['thankyou_text', 'TEXT'],
-    ['thankyou_heading_color', "VARCHAR(20) DEFAULT '#1a1a2e'"],
-    ['thankyou_text_color', "VARCHAR(20) DEFAULT '#4b5563'"],
-    ['thankyou_summary_heading', "VARCHAR(500) DEFAULT 'Your entries'"],
-    ['show_entries_summary', 'TINYINT(1) DEFAULT 1'],
-    ['heading_1_size', 'VARCHAR(10)'],
-    ['heading_2_size', 'VARCHAR(10)'],
-    ['heading_3_size', 'VARCHAR(10)'],
-    ['description_size', 'VARCHAR(10)'],
-    ['thankyou_heading_size', 'VARCHAR(10)'],
-    ['thankyou_text_size', 'VARCHAR(10)'],
-    ['finish_button_text', "VARCHAR(500) DEFAULT 'Finish'"],
-    ['finish_button_text_color', "VARCHAR(20) DEFAULT '#6b7280'"],
-    ['finish_button_bg_color', "VARCHAR(20) DEFAULT '#f3f4f6'"],
-    ['require_qr', 'TINYINT(1) DEFAULT 1'],
-  ]) {
-    await addColumn(connection, 'spotreg_settings', column, definition);
-  }
-  await addColumn(connection, 'spotreg_email_settings', 'sender_account', 'VARCHAR(100) NULL');
-  await addColumn(connection, 'spotreg_email_settings', 'show_disclaimer', 'TINYINT(1) DEFAULT 1');
-  await addColumn(connection, 'spotreg_email_settings', 'disclaimer_text', 'TEXT NULL');
-  await addColumn(connection, 'spotreg_email_settings', 'use_full_html', 'TINYINT(1) DEFAULT 0');
-
-  // Older rows used complete_heading / complete_text; seed the new names from
-  // them so a pre-redesign game keeps whatever text it already had.
-  await safeQuery(connection,
-    `UPDATE spotreg_settings
-        SET thankyou_heading = complete_heading
-      WHERE (thankyou_heading IS NULL OR thankyou_heading = '')
-        AND complete_heading IS NOT NULL AND complete_heading <> ''`,
-    'spotreg_settings.thankyou_heading seeded from complete_heading');
-  await safeQuery(connection,
-    `UPDATE spotreg_settings
-        SET thankyou_text = complete_text
-      WHERE (thankyou_text IS NULL OR thankyou_text = '')
-        AND complete_text IS NOT NULL AND complete_text <> ''`,
-    'spotreg_settings.thankyou_text seeded from complete_text');
-
   /* TOWER SETTINGS */
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS tower_settings (
@@ -1062,7 +893,7 @@ async function initDB() {
   `, 'tower_settings table');
 
   /* ── SNAKE TABLES ── */
-  console.log('ðŸ Creating snake tables...');
+  console.log('🐍 Creating snake tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS snake_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1085,8 +916,34 @@ async function initDB() {
     )
   `, 'snake_settings table');
 
+  /* ── NAGARAJA TABLE ── */
+  console.log('🐍 Creating nagaraja tables...');
+  await safeQuery(connection, `
+    CREATE TABLE IF NOT EXISTS nagaraja_settings (
+      id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
+      world_width INT DEFAULT 1600, world_height INT DEFAULT 1200, speed INT DEFAULT 5,
+      snake_color VARCHAR(20) DEFAULT '#22c55e',
+      ai_snake_count INT DEFAULT 6, ai_speed INT DEFAULT 3, gift_count INT DEFAULT 40,
+      gifts_json MEDIUMTEXT,
+      boost_enabled TINYINT(1) DEFAULT 1, show_timer TINYINT(1) DEFAULT 0, time_limit_seconds INT DEFAULT 0,
+      heading_1 VARCHAR(500), heading_2 VARCHAR(500), heading_3 VARCHAR(500), description_text TEXT,
+      heading_1_color VARCHAR(20) DEFAULT '#1a1a2e', heading_2_color VARCHAR(20) DEFAULT '#666666',
+      heading_3_color VARCHAR(20) DEFAULT '#777777', description_color VARCHAR(20) DEFAULT '#888888',
+      bg_color VARCHAR(20) DEFAULT '#0d0a1a', primary_color VARCHAR(20) DEFAULT '#8b5cf6',
+      bg_image_url VARCHAR(500), thankyou_bg_image_url VARCHAR(500), game_logo_url VARCHAR(500),
+      submit_confirm_gif_url VARCHAR(500), font_family VARCHAR(100) DEFAULT 'DM Sans',
+      sound_eat_id INT DEFAULT NULL, sound_gameover_id INT DEFAULT NULL,
+      intro_text TEXT, outro_text TEXT, submit_button_text VARCHAR(500),
+      continue_button_text VARCHAR(100) DEFAULT 'Continue Now →', start_button_text VARCHAR(500),
+      reveal_text VARCHAR(500), terms_enabled TINYINT(1) DEFAULT 0, terms_text TEXT,
+      terms_url VARCHAR(500), meta_description TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+    )
+  `, 'nagaraja_settings table');
+
   /* ── SNAKE & LADDER TABLE ── */
-  console.log('ðŸ Creating snake & ladder tables...');
+  console.log('🐍 Creating snake & ladder tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS snake_ladder_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1114,7 +971,7 @@ async function initDB() {
   `, 'snake_ladder_settings table');
 
   /* ── LUDO TABLE ── */
-  console.log('ðŸŽ² Creating ludo tables...');
+  console.log('🎲 Creating ludo tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS ludo_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1142,7 +999,7 @@ async function initDB() {
   `, 'ludo_settings table');
 
   /* ── Carrom TABLE ── */
-  console.log('ðŸŽ± Creating Carrom tables...');
+  console.log('🎱 Creating Carrom tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS Carrom_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1170,7 +1027,7 @@ async function initDB() {
   `, 'Carrom_settings table');
 
   /* ── TIC TAC TOE MULTIPLAYER TABLE ── */
-  console.log('ðŸŽ® Creating tictactoe multiplayer tables...');
+  console.log('🎮 Creating tictactoe multiplayer tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS tictactoe_multi_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1198,7 +1055,7 @@ async function initDB() {
   `, 'tictactoe_multi_settings table');
 
   /* ── CATCH FALLING OBJECTS TABLES ── */
-  console.log('ðŸ§º Creating catch tables...');
+  console.log('🧺 Creating catch tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS catch_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1247,7 +1104,7 @@ async function initDB() {
   `, 'reaction_settings table');
 
   /* ── SIMON SAYS TABLES ── */
-  console.log('ðŸŽ¯ Creating simon tables...');
+  console.log('🎯 Creating simon tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS simon_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1273,7 +1130,7 @@ async function initDB() {
   `, 'simon_settings table');
 
   /* ── CONNECT 4 TABLES ── */
-  console.log('ðŸ”´ Creating connect 4 tables...');
+  console.log('🔴 Creating connect 4 tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS connect4_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1434,7 +1291,7 @@ async function initDB() {
   await addColumn(connection, 'crossword_settings', 'meta_description', 'TEXT');
 
   /* ── EXISTING COLUMN MIGRATIONS (all from your original, unchanged) ── */
-  console.log('ðŸ”„ Running column migrations...');
+  console.log('🔄 Running column migrations...');
 
   /* QUESTIONS */
   await addColumn(connection, 'questions', 'question_bg_image_url', 'VARCHAR(500)');
@@ -1454,6 +1311,26 @@ async function initDB() {
   await addColumn(connection, 'options', 'option_overlay_image_url', 'VARCHAR(500)');
   await addColumn(connection, 'options', 'option_color', "VARCHAR(20) DEFAULT '#1a1a2e'");
   await addColumn(connection, 'options', 'option_text_color', "VARCHAR(20) DEFAULT '#ffffff'");
+  await addColumn(connection, 'options', 'option_border_color', "VARCHAR(20) DEFAULT 'transparent'");
+  await addColumn(connection, 'options', 'option_border_width', 'INT DEFAULT 0');
+  await addColumn(connection, 'options', 'option_border_radius', 'INT DEFAULT 12');
+  await addColumn(connection, 'options', 'option_font_gradient', 'VARCHAR(500)');
+  await addColumn(connection, 'options', 'option_bg_gradient', 'VARCHAR(500)');
+  await addColumn(connection, 'options', 'option_border_gradient', 'VARCHAR(500)');
+  await addColumn(connection, 'options', 'option_corners_json', 'VARCHAR(500)');
+
+  /* QUIZ SETTINGS — global default option styling (applies to all options in this game) */
+  await addColumn(connection, 'quiz_settings', 'default_option_color', "VARCHAR(20) DEFAULT '#1a1a2e'");
+  await addColumn(connection, 'quiz_settings', 'default_option_text_color', "VARCHAR(20) DEFAULT '#ffffff'");
+  await addColumn(connection, 'quiz_settings', 'default_option_border_color', "VARCHAR(20) DEFAULT 'transparent'");
+  await addColumn(connection, 'quiz_settings', 'default_option_border_width', 'INT DEFAULT 0');
+  await addColumn(connection, 'quiz_settings', 'default_option_border_radius', 'INT DEFAULT 12');
+  await addColumn(connection, 'quiz_settings', 'default_option_font_gradient', 'VARCHAR(500)');
+  await addColumn(connection, 'quiz_settings', 'default_option_bg_json', 'VARCHAR(2000)');
+  await addColumn(connection, 'quiz_settings', 'default_option_font_json', 'VARCHAR(2000)');
+  await addColumn(connection, 'quiz_settings', 'default_option_bg_gradient', 'VARCHAR(500)');
+  await addColumn(connection, 'quiz_settings', 'default_option_border_json', 'VARCHAR(2000)');
+  await addColumn(connection, 'quiz_settings', 'default_option_corners_json', 'VARCHAR(500)');
 
   /* QUESTIONS — open-ended / math question fields */
   await addColumn(connection, 'questions', 'expected_answer', 'VARCHAR(500) DEFAULT NULL');
@@ -1466,7 +1343,6 @@ async function initDB() {
   await addColumn(connection, 'quiz_settings', 'thankyou_bg_image_url', 'VARCHAR(500)');
   await addColumn(connection, 'quiz_settings', 'terms_enabled', 'TINYINT(1) DEFAULT 0');
   await addColumn(connection, 'quiz_settings', 'terms_text', 'TEXT');
-  await addColumn(connection, 'quiz_settings', 'terms_content', 'TEXT');
   await addColumn(connection, 'quiz_settings', 'terms_url', 'VARCHAR(500)');
   await addColumn(connection, 'quiz_settings', 'send_email', 'TINYINT(1) DEFAULT 1');
   await addColumn(connection, 'quiz_settings', 'win_sound_url', 'VARCHAR(500)');
@@ -1510,58 +1386,36 @@ async function initDB() {
   await addColumn(connection, 'quiz_settings', 'speech_rate', 'FLOAT DEFAULT 1');
   await addColumn(connection, 'quiz_settings', 'speech_pitch', 'FLOAT DEFAULT 1');
 
-  /* QUIZ SETTINGS - Voucher Offers */
-  await addColumn(connection, 'quiz_settings', 'voucher_offers_enabled', 'TINYINT(1) DEFAULT 0');
-  await addColumn(connection, 'quiz_settings', 'voucher_offers', 'TEXT');
-  await addColumn(connection, 'quiz_settings', 'voucher_items', 'TEXT');
-  await addColumn(connection, 'quiz_settings', 'voucher_message', 'VARCHAR(500)');
-  await addColumn(connection, 'quiz_settings', 'voucher_show_on_thank_you', 'TINYINT(1) DEFAULT 1');
-  await addColumn(connection, 'quiz_settings', 'voucher_html', 'TEXT');
-  await addColumn(connection, 'quiz_settings', 'one_email_only', 'TINYINT(1) DEFAULT 0');
-  await addColumn(connection, 'email_templates', 'use_full_body', 'TINYINT(1) DEFAULT 0');
-
-  /* QUIZ SETTINGS - Code Generation */
-  await addColumn(connection, 'quiz_settings', 'code_generation_enabled', 'TINYINT(1) DEFAULT 0');
-  await addColumn(connection, 'quiz_settings', 'code_from', 'VARCHAR(50)');
-  await addColumn(connection, 'quiz_settings', 'code_to', 'VARCHAR(50)');
-  await addColumn(connection, 'quiz_settings', 'code_show_on_thank_you', 'TINYINT(1) DEFAULT 1');
-  await addColumn(connection, 'quiz_settings', 'code_send_in_email', 'TINYINT(1) DEFAULT 0');
-  await addColumn(connection, 'quiz_settings', 'code_label', 'VARCHAR(100)');
-  await addColumn(connection, 'quiz_settings', 'code_current_number', 'INT DEFAULT 0');
-  await addColumn(connection, 'quiz_settings', 'code_shuffle_k', 'INT');
-  await addColumn(connection, 'quiz_settings', 'code_shuffle_salt', 'INT');
-
-  await safeQuery(connection, `
-    CREATE TABLE IF NOT EXISTS quiz_generated_codes (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      game_id INT NOT NULL,
-      submission_id INT,
-      user_id INT,
-      generated_code VARCHAR(100) NOT NULL,
-      seq_number INT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE KEY (game_id, generated_code)
-    )
-  `, 'quiz_generated_codes table');
-
   /* GAMES */
-  await safeQuery(connection,
-      `ALTER TABLE games MODIFY COLUMN category ENUM('quiz','survey','poll','crossword','spin','memory','jigsaw','wordsearch','pouring','typer','math','maze','screw','tower','2048','snake','catch','reaction','simon','flappy','bounce','space','connect4','bejeweled','tetris','stack','bowling','sudoku','minesweeper','wordscramble','rps','whackamole','hanoi','breakout','bubbleshooter','carlaunch','frustration','stressbuster','soundify','tictactoe','arrowescape','chess','snakeandladder','ludo','Carrom','tictactoemultiplayer','candyblast','blockblaster','classicmaze','carom','spotregistration') DEFAULT 'quiz'`,
-    'games.category ENUM includes all game types'
-  );
+  // Widen the category ENUM to every known game type PLUS whatever values
+  // already exist in the table. A single legacy row with an unlisted value
+  // used to abort the whole ALTER ("Data truncated for column 'category'").
+  try {
+    const KNOWN_CATEGORIES = ['quiz','survey','poll','crossword','spin','memory','jigsaw','wordsearch','pouring','typer','math','maze','screw','tower','2048','snake','nagaraja','catch','reaction','simon','flappy','bounce','space','connect4','bejeweled','tetris','stack','bowling','sudoku','minesweeper','wordscramble','rps','whackamole','hanoi','breakout','bubbleshooter','carlaunch','frustration','stressbuster','soundify','tictactoe','arrowescape','chess','snakeandladder','ludo','Carrom','tictactoemultiplayer','candyblast','blockblaster','classicmaze','stickmaze','spotregistration'];
+    let existing = [];
+    try {
+      const [rows] = await connection.query("SELECT DISTINCT category FROM games WHERE category IS NOT NULL");
+      existing = rows.map(r => r.category).filter(Boolean);
+    } catch { /* table may not exist yet on first boot */ }
+    const merged = [...new Set([...KNOWN_CATEGORIES, ...existing])];
+    await connection.query(
+      `ALTER TABLE games MODIFY COLUMN category ENUM(${merged.map(v => `'${String(v).replace(/'/g, "''")}'`).join(',')}) DEFAULT 'quiz'`
+    );
+    console.log(`✅ games.category ENUM covers ${merged.length} types`);
+  } catch (err) {
+    console.error('❌ games.category ENUM widening failed:', err.message);
+  }
   await addColumn(connection, 'games', 'client_id', 'INT');
   await addColumn(connection, 'games', 'slug', 'VARCHAR(255)');
-  // Auto-populate slug for any existing games that have NULL slugs
-  await safeQuery(connection,
-    `UPDATE games SET slug = LOWER(REPLACE(REPLACE(REPLACE(name, ' ', '-'), '.', ''), '&', 'and')) WHERE slug IS NULL OR slug = ''`,
-    'Auto-populated NULL game slugs'
-  );
   await addColumn(connection, 'games', 'description', 'TEXT');
   await addColumn(connection, 'games', 'redirect_url', 'VARCHAR(500)');
   await addColumn(connection, 'games', 'is_active', 'TINYINT(1) DEFAULT 1');
   await addColumn(connection, 'games', 'game_logo_url', 'VARCHAR(500)');
   await addColumn(connection, 'games', 'show_in_play_page', 'TINYINT(1) DEFAULT 0');
   await addColumn(connection, 'games', 'show_in_hero_page', 'TINYINT(1) DEFAULT 0');
+  await addColumn(connection, 'games', 'force_login', 'TINYINT(1) DEFAULT 1');
+  await safeQuery(connection, 'UPDATE games SET force_login = 1 WHERE force_login IS NULL');
+  await addColumn(connection, 'games', 'testing_started_at', 'DATETIME NULL');
   await addColumn(connection, 'games', 'created_by', 'INT');
   await addColumn(connection, 'games', 'updated_at', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
   await addColumn(connection, 'games', 'updated_by', 'INT DEFAULT NULL');
@@ -1606,7 +1460,6 @@ async function initDB() {
   await addColumn(connection, 'player_sessions', 'source_type', "VARCHAR(20) DEFAULT 'direct'");
   await addColumn(connection, 'player_sessions', 'completed_at', 'TIMESTAMP NULL');
   await addColumn(connection, 'player_sessions', 'email_sent', 'TINYINT(1) DEFAULT 0');
-  await addColumn(connection, 'player_sessions', 'email_error', 'VARCHAR(500) NULL');
   await addColumn(connection, 'player_sessions', 'utm_source', 'VARCHAR(255)');
   await addColumn(connection, 'player_sessions', 'utm_medium', 'VARCHAR(255)');
   await addColumn(connection, 'player_sessions', 'utm_campaign', 'VARCHAR(255)');
@@ -1615,7 +1468,7 @@ async function initDB() {
   await addColumn(connection, 'player_sessions', 'selected_question_ids', 'JSON DEFAULT NULL');
   await addColumn(connection, 'player_sessions', 'promo_player_id', 'INT');
   await addColumn(connection, 'player_sessions', 'referred_by', 'INT DEFAULT NULL');
-  await addColumn(connection, 'player_sessions', 'reward_voucher', 'VARCHAR(500)');
+  await addColumn(connection, 'player_sessions', 'device_id', 'VARCHAR(255)');
 
   /* SOUNDS — url column used by sounds.js route */
   await addColumn(connection, 'sounds', 'url', 'VARCHAR(500)');
@@ -1925,7 +1778,7 @@ async function initDB() {
   `, 'space_progress table');
 
    /* ── BOWLING TABLES ── */
-  console.log('ðŸŽ³ Creating bowling tables...');
+  console.log('🎳 Creating bowling tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS bowling_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1954,7 +1807,7 @@ async function initDB() {
   `, 'bowling_settings table');
 
   /* ── SUDOKU TABLES ── */
-  console.log('ðŸ”¢ Creating sudoku tables...');
+  console.log('🔢 Creating sudoku tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS sudoku_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -1982,7 +1835,7 @@ async function initDB() {
   `, 'sudoku_settings table');
 
   /* ── MINESWEEPER TABLES ── */
-  console.log('ðŸ’£ Creating minesweeper tables...');
+  console.log('💣 Creating minesweeper tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS minesweeper_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2011,7 +1864,7 @@ async function initDB() {
   `, 'minesweeper_settings table');
 
   /* ── WORD SCRAMBLE TABLES ── */
-  console.log('ðŸ”¤ Creating word scramble tables...');
+  console.log('🔤 Creating word scramble tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS wordscramble_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2049,7 +1902,7 @@ async function initDB() {
   `, 'wordscramble_words table');
 
   /* ── ROCK PAPER SCISSORS TABLES ── */
-  console.log('👍 Creating rock paper scissors tables...');
+  console.log('✊ Creating rock paper scissors tables...');
   await safeQuery(connection, `
     CREATE TABLE IF NOT EXISTS rps_settings (
       id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2125,7 +1978,7 @@ async function initDB() {
   `, 'arrowescape_levels table');
 
   /* ── BRICK IMAGES TABLE ── */
-   console.log('ðŸ§± Creating brick images table...');
+   console.log('🧱 Creating brick images table...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS brick_images (
        id INT AUTO_INCREMENT PRIMARY KEY,
@@ -2139,7 +1992,7 @@ async function initDB() {
    `, 'brick_images table');
 
    /* ── BEJEWELED GAME TABLES ── */
-   console.log('ðŸ’Ž Creating bejeweled game tables...');
+   console.log('💎 Creating bejeweled game tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS bejeweled_settings (
        id INT AUTO_INCREMENT PRIMARY KEY,
@@ -2184,7 +2037,7 @@ async function initDB() {
     `, 'bejeweled_moves table');
 
    /* ── TETRIS TABLES ── */
-   console.log('ðŸ§± Creating tetris tables...');
+   console.log('🧱 Creating tetris tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS tetris_settings (
        id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2225,7 +2078,7 @@ async function initDB() {
    `, 'tetris_scores table');
 
    /* ── STACK TABLES ── */
-   console.log('ðŸ—ï¸ Creating stack tables...');
+   console.log('🏗️ Creating stack tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS stack_settings (
        id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2256,7 +2109,7 @@ async function initDB() {
    `, 'stack_settings table');
 
    /* ── WHACK A MOLE TABLES ── */
-   console.log('ðŸ”¨ Creating whack a mole tables...');
+   console.log('🔨 Creating whack a mole tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS whackamole_settings (
        id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2295,7 +2148,7 @@ async function initDB() {
    `, 'whackamole_scores table');
 
    /* ── HANOI TOWER TABLES ── */
-   console.log('ðŸ—¼ Creating hanoi tower tables...');
+   console.log('🗼 Creating hanoi tower tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS hanoi_settings (
        id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2332,7 +2185,7 @@ async function initDB() {
    `, 'hanoi_scores table');
 
    /* ── BREAKOUT TABLES ── */
-   console.log('ðŸ§± Creating breakout tables...');
+   console.log('🧱 Creating breakout tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS breakout_settings (
        id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2371,7 +2224,7 @@ async function initDB() {
    `, 'breakout_scores table');
 
    /* ── BUBBLE SHOOTER TABLES ── */
-   console.log('ðŸ«§ Creating bubble shooter tables...');
+   console.log('🫧 Creating bubble shooter tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS bubbleshooter_settings (
        id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2409,7 +2262,7 @@ async function initDB() {
    `, 'bubbleshooter_scores table');
 
    /* ── CAR LAUNCH TABLES ── */
-   console.log('ðŸŽï¸ Creating car launch tables...');
+   console.log('🏎️ Creating car launch tables...');
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS carlaunch_settings (
        id INT AUTO_INCREMENT PRIMARY KEY, game_id INT UNIQUE,
@@ -2819,6 +2672,47 @@ await safeQuery(connection, `
    } catch (err) { /* may already be updated */ }
    await addColumn(connection, 'pc_transactions', 'session_id', 'INT DEFAULT NULL');
 
+   /* PC_TRANSACTIONS — game category on the earnings row (audit + display) */
+   await addColumn(connection, 'pc_transactions', 'game_type', "VARCHAR(50) DEFAULT NULL");
+
+   /* PC_TRANSACTIONS — level number for per-level earn rows (0 = full-session
+      completion, >=1 = level-based reward from progress endpoints) */
+   await addColumn(connection, 'pc_transactions', 'level', "INT NOT NULL DEFAULT 0");
+
+   /* PC_TRANSACTIONS — idempotency backstop: one 'earn' row per session+level.
+      Crediting happens inside a row-locked transaction (lib/promocoins.js),
+      but this unique index makes a racing double-award impossible at the DB
+      level too. It also de-dupes referral_bonus per session (already guarded
+      in code, now enforced by the schema). NULL session_id rows (spend/reset)
+      are unaffected — MySQL unique indexes ignore NULLs. */
+   try {
+     const [[oldIx]] = await connection.query(
+       `SELECT COUNT(*) AS cnt FROM information_schema.STATISTICS
+        WHERE table_schema = ? AND table_name = 'pc_transactions' AND index_name = 'uniq_pc_earn_session'`,
+       [dbName]
+     );
+     if (oldIx.cnt > 0) {
+       await connection.query('ALTER TABLE pc_transactions DROP INDEX uniq_pc_earn_session');
+       console.log('♻️  Dropped old pc_transactions.uniq_pc_earn_session (session_id, type) index');
+     }
+   } catch (err) { /* index didn't exist — nothing to drop */ }
+   try {
+     const [[pcIx]] = await connection.query(
+       `SELECT COUNT(*) AS cnt FROM information_schema.STATISTICS
+        WHERE table_schema = ? AND table_name = 'pc_transactions' AND index_name = 'uniq_pc_earn_session_level'`,
+       [dbName]
+     );
+     if (pcIx.cnt === 0) {
+       await connection.query('ALTER TABLE pc_transactions ADD UNIQUE INDEX uniq_pc_earn_session_level (session_id, type, level)');
+       console.log('✅ Added pc_transactions.uniq_pc_earn_session_level unique index');
+     }
+   } catch (err) {
+     // Pre-existing duplicate earn rows for a session would block the index.
+     // That should never happen (pc_awarded has always guarded crediting), but
+     // log it loudly so it can be reconciled instead of silently skipping.
+     console.error('❌ uniq_pc_earn_session_level unique index:', err.message);
+   }
+
    /* INTERNAL_TEAM — ensure password/phone/permissions columns exist */
    await addColumn(connection, 'internal_team', 'phone', 'VARCHAR(50) DEFAULT NULL');
    await addColumn(connection, 'internal_team', 'password', 'VARCHAR(255) DEFAULT NULL');
@@ -2888,18 +2782,6 @@ await safeQuery(connection, `
      )
    `, 'chess_rooms table');
 
-   /* CHESS ROOMS — rematch state (additive migration) */
-   await addColumn(connection, 'chess_rooms', 'rematch_status', "ENUM('none','requested','accepted','declined','expired') DEFAULT 'none'");
-   await addColumn(connection, 'chess_rooms', 'rematch_requested_by', "VARCHAR(100) DEFAULT NULL");
-   await addColumn(connection, 'chess_rooms', 'rematch_requested_by_id', "INT DEFAULT NULL");
-   await addColumn(connection, 'chess_rooms', 'rematch_requested_at', "TIMESTAMP NULL DEFAULT NULL");
-   await addColumn(connection, 'chess_rooms', 'rematch_new_room_code', "VARCHAR(6) DEFAULT NULL");
-   await addColumn(connection, 'chess_rooms', 'rematch_of_id', "INT DEFAULT NULL");
-
-   /* CHESS ROOMS — server-side clock tracking */
-   await addColumn(connection, 'chess_rooms', 'active_clock_color', "ENUM('white','black') DEFAULT 'white'");
-   await addColumn(connection, 'chess_rooms', 'clock_started_at', "TIMESTAMP NULL DEFAULT NULL");
-
    /* CHESS MOVES */
    await safeQuery(connection, `
      CREATE TABLE IF NOT EXISTS chess_moves (
@@ -2917,37 +2799,7 @@ await safeQuery(connection, `
      )
    `, 'chess_moves table');
 
-   /* CHESS MESSAGES (in-game chat) */
-   await safeQuery(connection, `
-     CREATE TABLE IF NOT EXISTS chess_messages (
-       id INT AUTO_INCREMENT PRIMARY KEY,
-       room_id INT NOT NULL,
-       sender_name VARCHAR(100) NOT NULL,
-       message TEXT NOT NULL,
-       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-       INDEX idx_msg_room (room_id)
-     )
-   `, 'chess_messages table');
-
-   /* PROMO COIN REWARDS (idempotent global reward ledger) */
-   await safeQuery(connection, `
-     CREATE TABLE IF NOT EXISTS promo_coin_rewards (
-       id INT AUTO_INCREMENT PRIMARY KEY,
-       player_id INT NOT NULL,
-       game_id INT DEFAULT NULL,
-       session_ref VARCHAR(255) NOT NULL,
-       reward_type VARCHAR(50) DEFAULT 'GAME_COMPLETED',
-       points INT NOT NULL DEFAULT 0,
-       result VARCHAR(50) DEFAULT NULL,
-       score INT DEFAULT NULL,
-       source VARCHAR(30) DEFAULT 'claim',
-       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-       UNIQUE KEY uk_pcr_session (player_id, session_ref),
-       INDEX idx_pcr_player (player_id)
-     )
-   `, 'promo_coin_rewards table');
-
-   console.log('ðŸ‘¤ Creating admin user...');
+   console.log('👤 Creating admin user...');
 
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@yourdomain.com';
   const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@123';
@@ -2959,7 +2811,7 @@ await safeQuery(connection, `
       await connection.query('INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)', ['Admin', adminEmail, hashedPassword, 'admin']);
       console.log(`✅ Admin created: ${adminEmail}`);
     } else {
-      console.log('ℹ️ Admin already exists');
+      console.log('ℹ️ Admin already exists');
     }
   } catch (err) {
     console.error('❌ Admin creation failed:', err.message);
@@ -2977,8 +2829,8 @@ await safeQuery(connection, `
       }
       if (clientId) {
         await connection.query(
-          `INSERT INTO games (name, company_name, category, game_type, slug, client_id, is_active, show_in_play_page, status)
-           VALUES ('Tower Building', 'promo', 'tower', 'promogames', 'tower', ?, 1, 1, 'live')`,
+          `INSERT INTO games (name, category, game_type, slug, client_id, is_active, show_in_play_page, status)
+           VALUES ('Tower Building', 'tower', 'promogames', 'tower', ?, 1, 1, 'live')`,
           [clientId]
         );
         console.log('✅ Tower game seeded');
@@ -2987,6 +2839,47 @@ await safeQuery(connection, `
   } catch (err) {
     console.error('❌ Tower game seed failed:', err.message);
   }
+
+  /* ================= PLAYER ENGAGEMENT: high scores & best scores ================= */
+
+  // games.high_score — all-time high score per game
+  await addColumn(connection, 'games', 'high_score', 'INT DEFAULT 0');
+
+  // player_best_scores — per-player best score per game (upserted with GREATEST).
+  // No FKs on purpose: promo_players is created by config/initPromo.js which may
+  // run separately; integrity is enforced at the API layer.
+  await safeQuery(connection, `
+    CREATE TABLE IF NOT EXISTS player_best_scores (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      promo_player_id INT NOT NULL,
+      game_id INT NOT NULL,
+      best_score INT DEFAULT 0,
+      plays INT DEFAULT 1,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uniq_player_game (promo_player_id, game_id),
+      KEY idx_game_score (game_id, best_score)
+    )
+  `, 'player_best_scores table');
+
+  // promo_players.profile_complete — 0 for instant-OTP signups until they set
+  // name + username (dashboards use it to nudge profile completion)
+  await addColumn(connection, 'promo_players', 'profile_complete', 'TINYINT(1) DEFAULT 0');
+
+  // Composite index powering every play-count subquery (arcade / hero / play-count)
+  try {
+    const [idxRows] = await connection.query(
+      "SHOW INDEX FROM player_sessions WHERE Key_name = 'idx_ps_game_completed'"
+    );
+    if (idxRows.length === 0) {
+      await connection.query('CREATE INDEX idx_ps_game_completed ON player_sessions (game_id, completed)');
+      console.log('✅ Added player_sessions(game_id, completed) index');
+    }
+  } catch (err) {
+    console.error('❌ player_sessions index:', err.message);
+  }
+
+  // Spot registration schema (idempotent)
+  try { await require('../sql/migrate-spotreg')(); } catch (e) { console.error('Spotreg migration:', e.message); }
 
   await connection.end();
   console.log('✅ Migration completed successfully!');

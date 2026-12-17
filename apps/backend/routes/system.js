@@ -27,10 +27,10 @@ const EXPECTED_TABLES = [
   'users', 'games', 'quiz_settings', 'questions', 'options', 'clients', 'sounds',
   'form_fields', 'email_templates', 'player_sessions', 'player_answers',
   'crossword_words', 'crossword_settings', 'memory_settings', 'memory_tiles',
-  'math_settings', 'math_progress', 'maze_settings', 'maze_progress',
+  'math_settings', 'math_progress', 'maze_settings', 'maze_progress', 'stickmaze_settings', 'stickmaze_progress',
   'jigsaw_settings', 'wordsearch_settings', 'wordsearch_words',
   'pouring_settings', 'typer_settings', 'typer_words', 'screw_settings', 'tower_settings',
-  'snake_settings', 'catch_settings', 'reaction_settings', 'simon_settings',
+  'snake_settings', 'nagaraja_settings', 'catch_settings', 'reaction_settings', 'simon_settings',
   'connect4_settings', 'flappy_settings', 'game2048_settings', 'game2048_scores',
   'bounce_settings', 'bounce_levels', 'bounce_objects', 'bounce_progress',
   'space_settings', 'space_ships', 'space_weapons', 'space_enemies', 'space_levels', 'space_progress',
@@ -45,17 +45,15 @@ const EXPECTED_TABLES = [
   'tictactoe_settings', 'snake_ladder_settings', 'ludo_settings', 'Carrom_settings', 'tictactoe_multi_settings', 'promo_players', 'otp_tokens', 'trusted_devices',
   'pc_transactions', 'brand_rewards', 'redemptions', 'reset_log',
   'internal_team', 'notifications', 'business_developers', 'bd_requests',
-  'business_owners', 'business_owner_games', 'business_redemptions', 'spin_settings', 'spin_segments',
-  'spotreg_settings', 'spotreg_stations', 'spotreg_station_fields', 'spotreg_progress'
+  'business_owners', 'business_owner_games', 'business_redemptions', 'spin_settings', 'spin_segments', 'spotreg_settings', 'spotreg_stations', 'spotreg_station_fields', 'spotreg_progress'
 ];
 
 const GAME_TYPES = [
   'quiz', 'survey', 'poll', 'crossword', 'spin', 'memory', 'jigsaw', 'wordsearch',
-  'pouring', 'typer', 'math', 'maze', 'screw', 'tower', '2048', 'snake', 'catch', 'reaction',
+  'pouring', 'typer', 'math', 'maze', 'screw', 'tower', '2048', 'snake', 'nagaraja', 'catch', 'reaction',
   'simon', 'flappy', 'bounce', 'space', 'connect4', 'bejeweled', 'tetris', 'stack',
   'bowling', 'sudoku', 'minesweeper', 'wordscramble', 'rps', 'whackamole', 'hanoi',
-  'breakout', 'bubbleshooter', 'carlaunch', 'frustration', 'stressbuster', 'soundify', 'tictactoe', 'arrowescape', 'snakeandladder', 'ludo', 'Carrom', 'tictactoemultiplayer',
-  'spotregistration'
+  'breakout', 'bubbleshooter', 'carlaunch', 'frustration', 'stressbuster', 'soundify', 'tictactoe', 'arrowescape', 'snakeandladder', 'ludo', 'Carrom', 'tictactoemultiplayer', 'classicmaze', 'stickmaze', 'spotregistration'
 ];
 
 // Cache helpers
@@ -215,7 +213,7 @@ router.get('/status', async (req, res) => {
   // ── 2. File System Checks ──
   const routeFiles = fs.readdirSync(path.join(__dirname)).filter(f => f.endsWith('.js'));
   addResult('File System', {
-    name: 'Route files count', status: 'pass', message: `${routeFiles.length} route files found in routes/`, expected: 'Should have 50+ route files'
+    name: 'Route files count', status: 'pass', message: `${routeFiles.length} core route files found in routes/`, expected: 'Core platform routes (per-game routes live in games/<name>/route.js)'
   });
 
   const initDBPath = path.join(BACKEND_DIR, 'config', 'initDB.js');

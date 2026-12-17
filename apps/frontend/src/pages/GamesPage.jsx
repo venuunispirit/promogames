@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import api from '../api'
 import { useTheme } from './ThemeContext'
+import { useAuth } from '../context/AuthContext'
 
 const FONT_URL = `https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,300;9..144,600&display=swap`
 
@@ -27,11 +28,11 @@ const CATEGORY_META = {
   pouring:   { label:'Pouring Water', bg:'var(--chip-blue-bg)', fg:'var(--chip-blue-fg)', dot:'#3B82F6', icon:'💧', desc:'Pour exact amount challenge' },
   typer:     { label:'Speed Typer',   bg:'var(--chip-green-bg)', fg:'var(--chip-green-fg)', dot:'#22C55E', icon:'⌨️', desc:'Type falling words fast' },
   screw:     { label:'Screw & Reveal',bg:'var(--chip-amber-bg)', fg:'var(--chip-amber-fg)', dot:'#D97706', icon:'🔩', desc:'Unscrew blocks to reveal' },
-  spotregistration: { label:'Spot Registration', bg:'var(--chip-primary-bg)', fg:'var(--chip-primary-fg)', dot:'#0EA5E9', icon:'🩺', desc:'QR-gated camp station data collection' },
   math:      { label:'Math Game',     bg:'var(--chip-green-bg)', fg:'var(--chip-green-fg)', dot:'#22C55E', icon:'🔢', desc:'Solve math questions' },
   maze:      { label:'Maze Game',     bg:'var(--chip-primary-bg)', fg:'var(--chip-primary-fg)', dot:'#6366F1', icon:'🌀', desc:'Navigate the maze' },
   '2048':    { label:'2048',           bg:'var(--chip-orange-bg)', fg:'var(--chip-orange-fg)', dot:'#FB923C', icon:'🔢', desc:'Merge tiles to reach 2048' },
   snake:     { label:'Snake',          bg:'var(--chip-green-bg)', fg:'var(--chip-green-fg)', dot:'#22C55E', icon:'🐍', desc:'Classic snake game' },
+  nagaraja:  { label:'Nagaraja',       bg:'var(--chip-primary-bg)', fg:'var(--chip-primary-fg)', dot:'#8B5CF6', icon:'🐍', desc:'Slither-style snake — eat gifts, dodge AI snakes' },
   catch:     { label:'Catch',          bg:'var(--chip-primary-bg)', fg:'var(--chip-primary-fg)', dot:'#A78BFA', icon:'🧺', desc:'Catch falling objects' },
   reaction:  { label:'Reaction',       bg:'var(--chip-rose-bg)', fg:'var(--chip-rose-fg)', dot:'#EC4899', icon:'⚡', desc:'Test reaction speed' },
   simon:     { label:'Simon Says',     bg:'var(--chip-primary-bg)', fg:'var(--chip-primary-fg)', dot:'#818CF8', icon:'🎯', desc:'Repeat the color sequence' },
@@ -62,9 +63,11 @@ const CATEGORY_META = {
   candyblast: { label:'Candy Blast',     bg:'var(--chip-rose-bg)', fg:'var(--chip-rose-fg)', dot:'#EC4899', icon:'🍬', desc:'Match and blast candy combos' },
   Carrom:      { label:'Carrom',          bg:'var(--chip-amber-bg)', fg:'var(--chip-amber-fg)', dot:'#F59E0B', icon:'🎯', desc:'Classic carrom board game' },
   classicmaze:{ label:'Classic Maze',    bg:'var(--chip-green-bg)', fg:'var(--chip-green-fg)', dot:'#22C55E', icon:'🏰', desc:'Navigate through the maze' },
+  stickmaze: { label:'Stick Maze',       bg:'var(--chip-rose-bg)', fg:'var(--chip-rose-fg)', dot:'#EC4899', icon:'🪵', desc:'Navigate through the stick maze' },
   ludo:       { label:'Ludo',            bg:'var(--chip-blue-bg)', fg:'var(--chip-blue-fg)', dot:'#3B82F6', icon:'🎲', desc:'Classic Ludo board game' },
   snakeandladder:{ label:'Snake & Ladder', bg:'var(--chip-cyan-bg)', fg:'var(--chip-cyan-fg)', dot:'#06B6D4', icon:'🪜', desc:'Roll dice, climb the ladder' },
   tictactoemultiplayer:{ label:'Tic Tac Toe (Multi)', bg:'var(--chip-blue-bg)', fg:'var(--chip-blue-fg)', dot:'#3B82F6', icon:'🎮', desc:'Multiplayer noughts and crosses' },
+  spotregistration: { label:'Spot Registration', bg:'var(--chip-primary-bg)', fg:'var(--chip-primary-fg)', dot:'#0EA5E9', icon:'🩺', desc:'QR-gated camp station data collection' },
 }
 const catMeta = (cat) => CATEGORY_META[cat] || { label: cat, bg:'var(--chip-neutral-bg)', fg:'var(--chip-neutral-fg)', dot:'var(--text3)' }
 
@@ -72,18 +75,18 @@ const CATEGORY_ICON = {
   quiz:'HelpCircle', survey:'ClipboardList', poll:'BarChart3', registration:'FileText',
   crossword:'Grid3x3', spin:'Sparkles', memory:'Puzzle', jigsaw:'Image', wordsearch:'Search',
   pouring:'Droplets', typer:'Keyboard', screw:'Wrench',   math:'Calculator', maze:'Route',
-  spotregistration:'Stethoscope',
-  '2048':'Grid3x3',   snake:'Snail', catch:'ShoppingBasket', reaction:'Zap', simon:'Target',
+  '2048':'Grid3x3',   snake:'Snail', nagaraja:'Snail', catch:'ShoppingBasket', reaction:'Zap', simon:'Target',
   flappy:'Bird', bounce:'CircleDot', space:'Rocket', connect4:'CircleDot',   bejeweled:'Sparkles',
   tetris:'Layers', stack:'Layers', tower:'TowerControl', bowling:'Building', sudoku:'Grid3x3', minesweeper:'Bomb',
   wordscramble:'Shuffle', rps:'Hand', whackamole:'Hammer', hanoi:'TowerControl', breakout:'Boxes',
   bubbleshooter:'CircleDot', carlaunch:'Car', arrowescape:'ArrowRight', stressbuster:'Frown',
   soundify:'Volume2', tictactoe:'CircleX', chess:'Crown',
+  spotregistration:'Stethoscope',
 }
 const ICONS = { HelpCircle, ClipboardList, BarChart3, FileText, Grid3x3, Sparkles, Puzzle, Image,
   Search, Droplets, Keyboard, Wrench, Calculator, Route, Snail, ShoppingBasket, Zap, Target, Bird,
   CircleDot, Rocket, Building, Layers, Bomb, Shuffle, Hand, Hammer, TowerControl, Boxes,
-  CircleX, Crown, Car, ArrowRight, Frown, Volume2 }
+  CircleX, Crown, Car, ArrowRight, Frown, Volume2, Stethoscope }
 const catIcon = (cat) => ICONS[CATEGORY_ICON[cat]] || Gamepad2
 const catIconEl = (cat) => { const I = catIcon(cat); return <I size={11} strokeWidth={2.4} /> }
 
@@ -230,7 +233,9 @@ function QRCodeModal({ game, onClose, onError }) {
 
     const slug = game.slug || ''
     const client_slug = game.client_slug || ''
-    const link = client_slug ? `${host}/play/${slug}/${client_slug}` : `${host}/play/${slug}`
+    const isSpotReg = game.category === 'spotregistration'
+    const base = isSpotReg ? '/play/spotreg' : '/play'
+    const link = client_slug ? `${host}${base}/${slug}/${client_slug}` : `${host}${base}/${slug}`
 
     console.log('[QRCode] Generating QR for:', link, 'game:', slug, client_slug)
 
@@ -269,7 +274,9 @@ function QRCodeModal({ game, onClose, onError }) {
   const handleCopyLink = () => {
     const slug = game?.slug || ''
     const client_slug = game?.client_slug || ''
-    const link = client_slug ? `${host}/play/${slug}/${client_slug}` : `${host}/play/${slug}`
+    const isSpotReg = game?.category === 'spotregistration'
+    const base = isSpotReg ? '/play/spotreg' : '/play'
+    const link = client_slug ? `${host}${base}/${slug}/${client_slug}` : `${host}${base}/${slug}`
     navigator.clipboard.writeText(link)
   }
 
@@ -404,17 +411,17 @@ const handleSubmit = async e => {
     } else if (game.category === 'math') {
       navigate(`/dashboard/games/${game.id}/math-builder`)
     } else if (game.category === 'maze') {
-      navigate(`/dashboard/games/${game.id}/maze-builder`)
+      navigate(`/dashboard/games/${game.id}/stickmaze-builder`)
     } else if (game.category === 'screw') {
       navigate(`/dashboard/games/${game.id}/screw-builder`)
-    } else if (game.category === 'spotregistration') {
-      navigate(`/dashboard/games/${game.id}/spotreg-builder`)
     } else if (game.category === 'tower') {
       navigate(`/dashboard/games/${game.id}/tower-builder`)
     } else if (game.category === '2048') {
       navigate(`/dashboard/games/${game.id}/2048-builder`)
     } else if (game.category === 'snake') {
       navigate(`/dashboard/games/${game.id}/snake-builder`)
+    } else if (game.category === 'nagaraja') {
+      navigate(`/dashboard/games/${game.id}/nagaraja-builder`)
     } else if (game.category === 'catch') {
       navigate(`/dashboard/games/${game.id}/catch-builder`)
     } else if (game.category === 'reaction') {
@@ -473,12 +480,16 @@ const handleSubmit = async e => {
       navigate(`/dashboard/games/${game.id}/Carrom-builder`)
     } else if (game.category === 'classicmaze') {
       navigate(`/dashboard/games/${game.id}/classicmaze-builder`)
+    } else if (game.category === 'stickmaze') {
+      navigate(`/dashboard/games/${game.id}/stickmaze-builder`)
     } else if (game.category === 'ludo') {
       navigate(`/dashboard/games/${game.id}/ludo-builder`)
     } else if (game.category === 'snakeandladder') {
       navigate(`/dashboard/games/${game.id}/snakeandladder-builder`)
     } else if (game.category === 'tictactoemultiplayer') {
       navigate(`/dashboard/games/${game.id}/tictactoemultiplayer-builder`)
+    } else if (game.category === 'spotregistration') {
+      navigate(`/dashboard/games/${game.id}/spotreg-builder`)
     } else {
       navigate(`/dashboard/games/${game.id}/builder`)
     }
@@ -709,7 +720,85 @@ const handleSubmit = async e => {
         @keyframes gpOrbFloat{0%,100%{transform:translate(0,0)}50%{transform:translate(30px,-20px)}}
         .gp-no-scrollbar::-webkit-scrollbar{display:none}
         .gp-no-scrollbar{-ms-overflow-style:none;scrollbar-width:none}
-      `}</style>
+      `}      </style>
+    </div>
+  )
+}
+
+/* ── Duplicate a game into any client (admin) ── */
+function DuplicateGameModal({ game, clients, onClose, onCreated, onError }) {
+  const { isDark } = useTheme()
+  const [targetClientId, setTargetClientId] = useState(game?.client_id ? String(game.client_id) : '')
+  const [duplicating, setDuplicating] = useState(false)
+
+  const srcClient = clients.find(c => c.id === game?.client_id)
+
+  const handleDuplicate = async () => {
+    if (!game) return
+    if (!targetClientId) return onError('Select a client to duplicate into')
+    setDuplicating(true)
+    try {
+      const res = await api.post(`/games/${game.id}/duplicate`, { client_id: Number(targetClientId) })
+      const target = clients.find(c=>c.id===Number(targetClientId))
+      onCreated(res.data.game, target?.company_name || 'client')
+    } catch (err) {
+      onError(err.response?.data?.message || 'Duplicate failed')
+    } finally {
+      setDuplicating(false)
+    }
+  }
+
+  return (
+    <div style={{position:'fixed',inset:0,zIndex:700,display:'flex',alignItems:'center',justifyContent:'center',padding:20,background:'rgba(8,8,18,.5)',backdropFilter:'blur(6px)',animation:'gpFadeIn .25s ease'}} onClick={onClose}>
+      <div style={{
+        width:440,maxWidth:'92vw',borderRadius:20,padding:24,
+        background: isDark ? 'rgba(26,26,26,0.95)' : '#fff',
+        border:'1px solid rgba(255,255,255,0.12)',
+        boxShadow:'0 24px 60px rgba(0,0,0,.3)',
+        fontFamily:"'DM Sans',sans-serif",
+      }} onClick={e=>e.stopPropagation()}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+           <h3 style={{margin:0,fontSize:18,fontWeight:800,color:'var(--text)'}}>Duplicate Game</h3>
+          <button onClick={onClose} style={{background:'none',border:'none',color:'var(--text3)',fontSize:20,cursor:'pointer',lineHeight:1}}>✕</button>
+        </div>
+
+        <div style={{fontSize:13,color:'var(--text2)',marginBottom:16}}>
+          Source: <strong style={{color:'var(--text)'}}>{game?.name}</strong>
+        </div>
+        <div style={{fontSize:12,color:'var(--text3)',marginBottom:6}}>Originally under: <strong style={{color:'var(--text)'}}>{srcClient?.company_name || '—'}</strong></div>
+        {!srcClient && <div style={{fontSize:11,color:'var(--text3)',marginBottom:10}}>This game isn't assigned to a client yet.</div>}
+
+        <label style={{display:'block',fontSize:12,fontWeight:700,color:'var(--text)',margin:'16px 0 6px',textTransform:'uppercase',letterSpacing:'.05em'}}>
+          Duplicate into client <span style={{color:'#EF4444'}}>*</span>
+        </label>
+        <div style={{position:'relative'}}>
+          <select value={targetClientId} onChange={e=>setTargetClientId(e.target.value)} style={{
+            width:'100%',padding:'10px 36px 10px 12px',borderRadius:10,
+            border:'1.5px solid rgba(0,0,0,0.1)',background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.7)',
+            fontSize:13,fontFamily:"'DM Sans',sans-serif",color:'var(--text)',outline:'none',appearance:'none',cursor:'pointer',
+          }}>
+            <option value="">Select a client…</option>
+            {clients.map(c => <option key={c.id} value={String(c.id)}>{c.company_name}</option>)}
+          </select>
+          <svg style={{position:'absolute',right:12,top:'50%',transform:'translateY(-50%)',pointerEvents:'none',color:'var(--text3)'}} width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+        <p style={{fontSize:11,color:'var(--text3)',marginTop:8}}>
+          Selecting the same client keeps the duplicate in the same client's workspace.
+        </p>
+
+        <div style={{display:'flex',gap:10,marginTop:18,justifyContent:'flex-end'}}>
+          <button onClick={onClose} style={{
+            padding:'10px 18px',borderRadius:10,border:'1px solid rgba(0,0,0,0.1)',
+            background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+            color:'var(--text)',fontSize:13,fontWeight:600,cursor:'pointer',fontFamily:"'DM Sans',sans-serif",
+          }}>Cancel</button>
+          <button onClick={handleDuplicate} disabled={!targetClientId || duplicating} style={{
+            padding:'10px 18px',borderRadius:10,border:'none',background:' #8B5CF6',color:'#fff',
+            fontSize:13,fontWeight:700,cursor: targetClientId && !duplicating ? 'pointer' : 'not-allowed',
+            opacity: targetClientId && !duplicating ? 1 : 0.5,fontFamily:"'DM Sans',sans-serif",
+          }}>{duplicating ? 'Duplicating…' : 'Duplicate'}</button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -728,7 +817,6 @@ const COLUMNS = [
   { key:'is_active',    label:'Active',        sortable:false, center:true },
   { key:'show_in_play_page', label:'Play Page', sortable:false, center:true },
   { key:'show_in_hero_page', label:'Hero',     sortable:false, center:true },
-  { key:'game_type',    label:'Game Type',     sortable:false, center:true },
   { key:'status',       label:'Status',        sortable:false, center:true },
   { key:'created_edited', label:'Created / Edited', sortable:false },
   { key:'actions',      label:'Actions',       sortable:false, center:true },
@@ -1219,10 +1307,13 @@ export default function GamesPage() {
   const [sortDir, setSortDir] = useState('desc')
   const [viewMode, setViewMode] = useState('graph')
   const [selectedGame, setSelectedGame] = useState(null)
+  const [dupTarget, setDupTarget] = useState(null)
   const [selectedClient, setSelectedClient] = useState(null)
   const [expandedParents, setExpandedParents] = useState({})
   const [graphClient, setGraphClient] = useState('all')
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'admin'
 
   const load = () =>
     Promise.all([api.get('/games'), api.get('/clients')])
@@ -1262,10 +1353,25 @@ export default function GamesPage() {
     } catch { showToast('Duplicate failed','error') }
   }
 
+  // Admin: open a client picker for the duplicate. Others: quick-duplicate to the same client.
+  const handleDuplicateClick = (game) => {
+    const g = typeof game === 'object' ? game : games.find(x => x.id === game)
+    if (!g) return
+    const changeClient = window.confirm('Do you want to change the client for the duplicate?')
+    if (changeClient && clients.length > 0) { setDupTarget(g); return }
+    handleDuplicate(g.id)
+  }
+
+  const handleDupCreated = (newGame, targetName) => {
+    setDupTarget(null)
+    showToast(`Game duplicated to ${targetName}`)
+    load()
+  }
+
   const STATUS_CYCLE = ['development', 'testing', 'live']
 
   const navigateBuilder = (game) => {
-    const builders = {crossword:'crossword',spin:'spin',memory:'memory',jigsaw:'jigsaw',wordsearch:'wordsearch',pouring:'pouring',typer:'typer',screw:'screw',spotregistration:'spotreg',tower:'tower',math:'math',maze:'maze','2048':'2048',snake:'snake',catch:'catch',reaction:'reaction',simon:'simon',flappy:'flappy',bounce:'bounce',space:'space',connect4:'connect4',bejeweled:'bejeweled',tetris:'tetris',stack:'stack',bowling:'bowling',sudoku:'sudoku',minesweeper:'minesweeper',wordscramble:'wordscramble',rps:'rps',whackamole:'whackamole',hanoi:'hanoi',breakout:'breakout',bubbleshooter:'bubbleshooter',carlaunch:'carlaunch',arrowescape:'arrowescape',frustration:'frustration',stressbuster:'frustration',soundify:'soundify',tictactoe:'tictactoe',chess:'chess',snakeandladder:'snakeandladder',ludo:'ludo',Carrom:'Carrom',tictactoemultiplayer:'tictactoemultiplayer'}
+    const builders = {crossword:'crossword',spin:'spin',memory:'memory',jigsaw:'jigsaw',wordsearch:'wordsearch',pouring:'pouring',typer:'typer',screw:'screw',tower:'tower',math:'math',maze:'maze',classicmaze:'classicmaze',stickmaze:'stickmaze','2048':'2048',snake:'snake',catch:'catch',reaction:'reaction',simon:'simon',flappy:'flappy',bounce:'bounce',space:'space',connect4:'connect4',bejeweled:'bejeweled',tetris:'tetris',stack:'stack',bowling:'bowling',sudoku:'sudoku',minesweeper:'minesweeper',wordscramble:'wordscramble',rps:'rps',whackamole:'whackamole',hanoi:'hanoi',breakout:'breakout',bubbleshooter:'bubbleshooter',carlaunch:'carlaunch',arrowescape:'arrowescape',frustration:'frustration',stressbuster:'frustration',soundify:'soundify',tictactoe:'tictactoe',chess:'chess',snakeandladder:'snakeandladder',ludo:'ludo',Carrom:'Carrom',tictactoemultiplayer:'tictactoemultiplayer',spotregistration:'spotreg'}
     const slug = builders[game.category]
     navigate(`/dashboard/games/${game.id}${slug ? '/' + slug + '-builder' : '/builder'}`)
   }
@@ -1494,24 +1600,33 @@ export default function GamesPage() {
                             title={game.show_in_hero_page ? 'Remove from hero' : 'Feature on homepage hero'}
                             onClick={e => { e.stopPropagation(); toggleField(game, 'show_in_hero_page') }}
                           />
-                          <span className="gp-toggle-label">{game.show_in_hero_page ? 'On' : 'Off'}</span>
-                        </div>
-                      </td>
+                           <span className="gp-toggle-label">{game.show_in_hero_page ? 'On' : 'Off'}</span>
+                         </div>
+                       </td>
 
-                      {/* Game Type */}
-                      <td className="center" style={{minWidth:90}} onClick={e => e.stopPropagation()}>
-                        <div className="gp-toggle-wrap">
-                          <button
-                            className={`gp-toggle ${game.game_type === 'branded' ? 'on' : 'off'}`}
-                            onClick={e => handleGameTypeToggle(game, e)}
-                          />
-                          <span className="gp-toggle-label">
-                            {game.game_type === 'branded' ? 'Branded' : 'PromoGames'}
-                          </span>
-                        </div>
-                      </td>
+                        {/* Game Type — combined: row 1 branded/promogames toggle, row 2 force-login toggle */}
+                        <td className="center" style={{minWidth:115}} onClick={e => e.stopPropagation()}>
+                          <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:6}}>
+                            <div className="gp-toggle-wrap">
+                              <button
+                                className={`gp-toggle ${game.game_type === 'branded' ? 'on' : 'off'}`}
+                                title={game.game_type === 'branded' ? 'Switch to PromoGames' : 'Switch to branded'}
+                                onClick={e => { e.stopPropagation(); handleGameTypeToggle(game, e) }}
+                              />
+                              <span className="gp-toggle-label">{game.game_type === 'branded' ? 'Branded' : 'PromoGames'}</span>
+                            </div>
+                            <div className="gp-toggle-wrap">
+                              <button
+                                className={`gp-toggle ${game.force_login ? 'on' : 'off'}`}
+                                title={game.force_login ? 'Require login to save progress' : 'Guests can finish without prompt'}
+                                onClick={e => { e.stopPropagation(); toggleField(game, 'force_login') }}
+                              />
+                              <span className="gp-toggle-label">{game.force_login ? 'Login' : 'No-prompt'}</span>
+                            </div>
+                          </div>
+                        </td>
 
-                      {/* Status */}
+                        {/* Status */}
                       <td className="center" style={{minWidth:80}} onClick={e => e.stopPropagation()}>
                         <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:3}}>
                           <span style={{
@@ -1551,7 +1666,7 @@ export default function GamesPage() {
                       <td className="center" style={{minWidth:100}} onClick={e => e.stopPropagation()}>
                         <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:5}}>
                           <div style={{display:'flex',alignItems:'center',gap:5}}>
-                            <button className="gp-icon-btn" onClick={e => { e.stopPropagation(); handleDuplicate(game.id) }} title="Duplicate">
+                            <button className="gp-icon-btn" onClick={e => { e.stopPropagation(); handleDuplicateClick(game) }} title="Duplicate">
                               <Ico.copy/>
                             </button>
                             <button className="gp-ghost-btn" style={{background:' var(--text)',color:' var(--surface)',borderColor:' var(--text)',padding:'4px 10px',justifyContent:'center',fontSize:10.5,gap:3}}
@@ -1564,12 +1679,12 @@ export default function GamesPage() {
                                 else if (game.category === 'pouring') navigate(`/dashboard/games/${game.id}/pouring-builder`)
                                 else if (game.category === 'typer') navigate(`/dashboard/games/${game.id}/typer-builder`)
                                 else if (game.category === 'screw') navigate(`/dashboard/games/${game.id}/screw-builder`)
-                                else if (game.category === 'spotregistration') navigate(`/dashboard/games/${game.id}/spotreg-builder`)
                                 else if (game.category === 'tower') navigate(`/dashboard/games/${game.id}/tower-builder`)
                                 else if (game.category === 'math') navigate(`/dashboard/games/${game.id}/math-builder`)
                                 else if (game.category === 'maze') navigate(`/dashboard/games/${game.id}/maze-builder`)
                                 else if (game.category === '2048') navigate(`/dashboard/games/${game.id}/2048-builder`)
                                 else if (game.category === 'snake') navigate(`/dashboard/games/${game.id}/snake-builder`)
+                                else if (game.category === 'nagaraja') navigate(`/dashboard/games/${game.id}/nagaraja-builder`)
                                 else if (game.category === 'catch') navigate(`/dashboard/games/${game.id}/catch-builder`)
                                 else if (game.category === 'reaction') navigate(`/dashboard/games/${game.id}/reaction-builder`)
                                 else if (game.category === 'simon') navigate(`/dashboard/games/${game.id}/simon-builder`)
@@ -1598,7 +1713,10 @@ export default function GamesPage() {
                                 else if (game.category === 'snakeandladder') navigate(`/dashboard/games/${game.id}/snakeandladder-builder`)
                                 else if (game.category === 'ludo') navigate(`/dashboard/games/${game.id}/ludo-builder`)
                                 else if (['Carrom', 'carrom'].includes(game.category)) navigate(`/dashboard/games/${game.id}/Carrom-builder`)
+                                else if (game.category === 'classicmaze') navigate(`/dashboard/games/${game.id}/classicmaze-builder`)
+                                else if (game.category === 'stickmaze') navigate(`/dashboard/games/${game.id}/stickmaze-builder`)
                                 else if (game.category === 'tictactoemultiplayer') navigate(`/dashboard/games/${game.id}/tictactoemultiplayer-builder`)
+                                else if (game.category === 'spotregistration') navigate(`/dashboard/games/${game.id}/spotreg-builder`)
                                 else navigate(`/dashboard/games/${game.id}/builder`)
                               }} title="Builder">
                               <Ico.wrench/> Builder
@@ -1752,8 +1870,19 @@ export default function GamesPage() {
           onToggle={toggleField}
           onStatusToggle={handleStatusToggle}
           onGameTypeToggle={handleGameTypeToggle}
-          onDuplicate={handleDuplicate}
+          onDuplicate={handleDuplicateClick}
           onDelete={handleDelete}
+        />
+      )}
+
+      {/* Duplicate into client modal (admin) */}
+      {dupTarget && (
+        <DuplicateGameModal
+          game={dupTarget}
+          clients={clients}
+          onClose={() => setDupTarget(null)}
+          onCreated={handleDupCreated}
+          onError={msg => showToast(msg,'error')}
         />
       )}
 

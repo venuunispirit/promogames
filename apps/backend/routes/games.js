@@ -89,8 +89,8 @@ router.post('/', requireAdmin, async (req, res) => {
 
 router.put('/:id', requireAdmin, upload.single('intro_video'), async (req, res) => {
   try {
-    const allowed = ['name','slug','description','redirect_url','is_active','category','show_in_play_page','show_in_hero_page','meta_description','game_type','status','template_id','intro_video_url','thumbnail_url'];
-    const booleans = ['is_active','show_in_play_page','show_in_hero_page'];
+    const allowed = ['name','slug','description','redirect_url','is_active','category','show_in_play_page','show_in_hero_page','force_login','meta_description','game_type','status','template_id','intro_video_url','thumbnail_url'];
+    const booleans = ['is_active','show_in_play_page','show_in_hero_page','force_login'];
     const fields = []; const values = [];
     for (const key of allowed) {
       if (req.body[key] === undefined) continue;
@@ -174,7 +174,10 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
     const src = games[0];
 
     let newName = src.name;
-    const { location_name, business_owner_id } = req.body || {};
+    const { location_name, business_owner_id, client_id } = req.body || {};
+
+    // Target client: duplicate can be assigned to any client (admin chooses). Falls back to the source game's client.
+    const targetClientId = client_id || src.client_id;
 
     if (location_name) {
       // Location instances keep the original game name
@@ -190,7 +193,7 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
     }
 
     let slug = slugify(newName);
-    const [existing] = await db.query('SELECT id FROM games WHERE slug = ? AND client_id = ?', [slug, src.client_id]);
+    const [existing] = await db.query('SELECT id FROM games WHERE slug = ? AND client_id = ?', [slug, targetClientId]);
     if (existing.length > 0) slug = `${slug}-${Date.now()}`;
 
     // Prevent duplicate location instances for the same branch + template
@@ -207,7 +210,7 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
     const [result] = await db.query(
       `INSERT INTO games (client_id, name, slug, category, description, redirect_url, is_active, show_in_play_page, show_in_hero_page, meta_description, game_type, created_by, updated_by, parent_game_id, location_name, business_owner_id)
        VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?)`,
-      [src.client_id, newName, slug, src.category, src.description, src.redirect_url, src.meta_description, src.game_type || 'promogames', req.user.id, req.user.id, location_name ? gameId : null, location_name || null, business_owner_id || null]
+       [targetClientId, newName, slug, src.category, src.description, src.redirect_url, src.meta_description, src.game_type || 'promogames', req.user.id, req.user.id, location_name ? gameId : null, location_name || null, business_owner_id || null]
     );
     const newId = result.insertId;
 
@@ -216,9 +219,9 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
     if (settings[0]) {
       const s = settings[0];
       await db.query(
-        `INSERT INTO quiz_settings (game_id, bg_color, primary_color, show_progress, allow_back, time_per_question, heading_1, heading_2, intro_text, outro_text, bg_image_url, thankyou_bg_image_url, game_logo_url, font_family, submit_confirm_gif_url, terms_enabled, terms_text, terms_url, send_email, heading_1_color, heading_2_color, intro_text_color, thankyou_subtitle, outro_text_color, thankyou_subtitle_color, start_button_text, start_button_text_color, start_button_bg_color, submit_button_text, submit_button_text_color, submit_button_bg_color, continue_button_text, continue_button_text_color, continue_button_bg_color, next_button_text, next_button_text_color, next_button_bg_color, randomize_questions, questions_per_session, voucher_offers_enabled, voucher_offers, voucher_items, voucher_message, voucher_show_on_thank_you, voucher_html, one_email_only, terms_content)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-       [newId, s.bg_color, s.primary_color, s.show_progress, s.allow_back, s.time_per_question, s.heading_1, s.heading_2, s.intro_text, s.outro_text, s.bg_image_url, s.thankyou_bg_image_url, s.game_logo_url, s.font_family, s.submit_confirm_gif_url, s.terms_enabled, s.terms_text, s.terms_url, s.send_email, s.heading_1_color, s.heading_2_color, s.intro_text_color, s.thankyou_subtitle, s.outro_text_color, s.thankyou_subtitle_color, s.start_button_text, s.start_button_text_color, s.start_button_bg_color, s.submit_button_text, s.submit_button_text_color, s.submit_button_bg_color, s.continue_button_text, s.continue_button_text_color, s.continue_button_bg_color, s.next_button_text, s.next_button_text_color, s.next_button_bg_color, s.randomize_questions, s.questions_per_session || 0, s.voucher_offers_enabled || 0, s.voucher_offers || null, s.voucher_items || null, s.voucher_message || null, s.voucher_show_on_thank_you || 1, s.voucher_html || null, s.one_email_only || 0, s.terms_content || null]
+        `INSERT INTO quiz_settings (game_id, bg_color, primary_color, show_progress, allow_back, time_per_question, heading_1, heading_2, intro_text, outro_text, bg_image_url, thankyou_bg_image_url, game_logo_url, font_family, submit_confirm_gif_url, terms_enabled, terms_text, terms_url, send_email, heading_1_color, heading_2_color, intro_text_color, thankyou_subtitle, outro_text_color, thankyou_subtitle_color, start_button_text, start_button_text_color, start_button_bg_color, submit_button_text, submit_button_text_color, submit_button_bg_color, continue_button_text, continue_button_text_color, continue_button_bg_color, next_button_text, next_button_text_color, next_button_bg_color, randomize_questions, questions_per_session)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [newId, s.bg_color, s.primary_color, s.show_progress, s.allow_back, s.time_per_question, s.heading_1, s.heading_2, s.intro_text, s.outro_text, s.bg_image_url, s.thankyou_bg_image_url, s.game_logo_url, s.font_family, s.submit_confirm_gif_url, s.terms_enabled, s.terms_text, s.terms_url, s.send_email, s.heading_1_color, s.heading_2_color, s.intro_text_color, s.thankyou_subtitle, s.outro_text_color, s.thankyou_subtitle_color, s.start_button_text, s.start_button_text_color, s.start_button_bg_color, s.submit_button_text, s.submit_button_text_color, s.submit_button_bg_color, s.continue_button_text, s.continue_button_text_color, s.continue_button_bg_color, s.next_button_text, s.next_button_text_color, s.next_button_bg_color, s.randomize_questions, s.questions_per_session || 0]
       );
     } else {
       await db.query('INSERT INTO quiz_settings (game_id) VALUES (?)', [newId]);
@@ -229,9 +232,9 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
     if (emailTemplates[0]) {
       const t = emailTemplates[0];
       await db.query(
-        `INSERT INTO email_templates (game_id, sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled, use_full_body)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [newId, t.sender_name, t.sender_email, t.subject, t.header_color, t.header_text, t.body_html, t.footer_text, t.is_enabled, t.use_full_body || 0]
+        `INSERT INTO email_templates (game_id, sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [newId, t.sender_name, t.sender_email, t.subject, t.header_color, t.header_text, t.body_html, t.footer_text, t.is_enabled]
       );
     }
 
@@ -242,49 +245,6 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
         'INSERT INTO form_fields (game_id, field_label, field_type, field_options, is_required, field_order) VALUES (?, ?, ?, ?, ?, ?)',
         [newId, f.field_label, f.field_type, JSON.stringify(f.field_options || []), f.is_required, f.field_order]
       );
-    }
-
-    // Clone spot registration stations. Each cloned station gets a BRAND NEW code
-    // so the copy's printed QR sheets never open the original activity.
-    if (src.category === 'spotregistration') {
-      const crypto = require('crypto');
-      const [srSettings] = await db.query('SELECT * FROM spotreg_settings WHERE game_id = ?', [gameId]);
-      if (srSettings[0]) {
-        const s = srSettings[0];
-        await db.query(
-          `INSERT INTO spotreg_settings (game_id, bg_color, primary_color, font_family, heading_1, heading_2, heading_3,
-             description_text, heading_1_color, heading_2_color, heading_3_color, description_color, bg_image_url,
-             game_logo_url, station_bg_image_url, thankyou_bg_image_url, intro_text, outro_text, intro_text_color,
-             outro_text_color, start_button_text, scan_button_text, submit_button_text, skip_button_text,
-             complete_heading, complete_text, scan_hint_text, require_order, show_progress, allow_rescan,
-             terms_enabled, terms_text, terms_url, meta_description)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [newId, s.bg_color, s.primary_color, s.font_family, s.heading_1, s.heading_2, s.heading_3,
-           s.description_text, s.heading_1_color, s.heading_2_color, s.heading_3_color, s.description_color,
-           s.bg_image_url, s.game_logo_url, s.station_bg_image_url, s.thankyou_bg_image_url, s.intro_text,
-           s.outro_text, s.intro_text_color, s.outro_text_color, s.start_button_text, s.scan_button_text,
-           s.submit_button_text, s.skip_button_text, s.complete_heading, s.complete_text, s.scan_hint_text,
-           s.require_order, s.show_progress, s.allow_rescan, s.terms_enabled, s.terms_text, s.terms_url,
-           s.meta_description]
-        );
-      }
-
-      const [srStations] = await db.query('SELECT * FROM spotreg_stations WHERE game_id = ? ORDER BY station_order, id', [gameId]);
-      for (const st of srStations) {
-        const freshCode = crypto.randomBytes(10).toString('hex').slice(0, 12).toUpperCase();
-        const [newStation] = await db.query(
-          `INSERT INTO spotreg_stations (game_id, station_name, station_code, station_order, icon, heading_1, description_text, image_url, is_active)
-           VALUES (?,?,?,?,?,?,?,?,?)`,
-          [newId, st.station_name, freshCode, st.station_order, st.icon, st.heading_1, st.description_text, st.image_url, st.is_active]
-        );
-        const [stFields] = await db.query('SELECT * FROM spotreg_station_fields WHERE station_id = ? ORDER BY field_order', [st.id]);
-        for (const f of stFields) {
-          await db.query(
-            'INSERT INTO spotreg_station_fields (station_id, field_label, field_type, field_options, is_required, field_order) VALUES (?,?,?,?,?,?)',
-            [newStation.insertId, f.field_label, f.field_type, JSON.stringify(f.field_options || []), f.is_required, f.field_order]
-          );
-        }
-      }
     }
 
     // Clone questions + options
@@ -525,6 +485,20 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
       );
     }
 
+    // Clone nagaraja_settings
+    const [nagarajaSettings] = await db.query('SELECT * FROM nagaraja_settings WHERE game_id = ?', [gameId]);
+    if (nagarajaSettings[0]) {
+      const ns = nagarajaSettings[0];
+      const { id, game_id, created_at, updated_at, ...nagarajaData } = ns;
+      const nagarajaKeys = Object.keys(nagarajaData);
+      await db.query(
+        `INSERT INTO nagaraja_settings (game_id,${nagarajaKeys.join(',')}) VALUES (?,${
+          nagarajaKeys.map(() => '?').join(',')
+        })`,
+        [newId, ...Object.values(nagarajaData)]
+      );
+    }
+
     // Clone snake_ladder_settings
     const [snakeLadderSettings] = await db.query('SELECT * FROM snake_ladder_settings WHERE game_id = ?', [gameId]);
     if (snakeLadderSettings[0]) {
@@ -623,6 +597,49 @@ router.post('/:id/duplicate', requireAdmin, async (req, res) => {
       );
     }
 
+    // Clone spot registration stations. Each cloned station gets a BRAND NEW code
+    // so the copy's printed QR sheets never open the original activity.
+    if (src.category === 'spotregistration') {
+      const crypto = require('crypto');
+      const [srSettings] = await db.query('SELECT * FROM spotreg_settings WHERE game_id = ?', [gameId]);
+      if (srSettings[0]) {
+        const s = srSettings[0];
+        await db.query(
+          `INSERT INTO spotreg_settings (game_id, bg_color, primary_color, font_family, heading_1, heading_2, heading_3,
+             description_text, heading_1_color, heading_2_color, heading_3_color, description_color, bg_image_url,
+             game_logo_url, station_bg_image_url, thankyou_bg_image_url, intro_text, outro_text, intro_text_color,
+             outro_text_color, start_button_text, scan_button_text, submit_button_text, skip_button_text,
+             complete_heading, complete_text, scan_hint_text, require_order, show_progress, allow_rescan,
+             terms_enabled, terms_text, terms_url, meta_description)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [newId, s.bg_color, s.primary_color, s.font_family, s.heading_1, s.heading_2, s.heading_3,
+           s.description_text, s.heading_1_color, s.heading_2_color, s.heading_3_color, s.description_color,
+           s.bg_image_url, s.game_logo_url, s.station_bg_image_url, s.thankyou_bg_image_url, s.intro_text,
+           s.outro_text, s.intro_text_color, s.outro_text_color, s.start_button_text, s.scan_button_text,
+           s.submit_button_text, s.skip_button_text, s.complete_heading, s.complete_text, s.scan_hint_text,
+           s.require_order, s.show_progress, s.allow_rescan, s.terms_enabled, s.terms_text, s.terms_url,
+           s.meta_description]
+        );
+      }
+
+      const [srStations] = await db.query('SELECT * FROM spotreg_stations WHERE game_id = ? ORDER BY station_order, id', [gameId]);
+      for (const st of srStations) {
+        const freshCode = crypto.randomBytes(10).toString('hex').slice(0, 12).toUpperCase();
+        const [newStation] = await db.query(
+          `INSERT INTO spotreg_stations (game_id, station_name, station_code, station_order, icon, heading_1, description_text, image_url, is_active)
+           VALUES (?,?,?,?,?,?,?,?,?)`,
+          [newId, st.station_name, freshCode, st.station_order, st.icon, st.heading_1, st.description_text, st.image_url, st.is_active]
+        );
+        const [stFields] = await db.query('SELECT * FROM spotreg_station_fields WHERE station_id = ? ORDER BY field_order', [st.id]);
+        for (const f of stFields) {
+          await db.query(
+            'INSERT INTO spotreg_station_fields (station_id, field_label, field_type, field_options, is_required, field_order) VALUES (?, ?, ?, ?, ?, ?)',
+            [newStation.insertId, f.field_label, f.field_type, JSON.stringify(f.field_options || []), f.is_required, f.field_order]
+          );
+        }
+      }
+    }
+
     const [newGame] = await db.query('SELECT g.*, c.company_name, c.slug as client_slug FROM games g LEFT JOIN clients c ON g.client_id = c.id WHERE g.id = ?', [newId]);
     res.status(201).json({ success: true, game: newGame[0] });
   } catch (err) {
@@ -645,13 +662,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url', 'submit_confirm_gif_url'].forEach(f => deleteUploadFile(s[f]));
     }
 
-    // 2. math_settings images
-    const [mathImg] = await db.query('SELECT * FROM math_settings WHERE game_id = ?', [gameId]);
-    if (mathImg[0]) {
-      ['bg_image_url', 'thankyou_bg_image_url', 'game_logo_url'].forEach(f => deleteUploadFile(mathImg[0][f]));
-    }
-
-    // 3. question images + option images
+    // 2. question images + option images
     const [questions] = await db.query('SELECT * FROM questions WHERE game_id = ?', [gameId]);
     for (const q of questions) {
       deleteUploadFile(q.question_image_url);
@@ -729,7 +740,7 @@ router.put('/:id/settings', requireAdmin, upload.fields([
       heading_1, heading_2,
       intro_text, outro_text,
       win_sound_url, win_sound_id, lose_sound_id, sound_correct_id, sound_wrong_id,
-      terms_enabled, terms_text, terms_content, terms_url, send_email,
+      terms_enabled, terms_text, terms_url, send_email,
       bg_image_url, thankyou_bg_image_url, game_logo_url, font_family, submit_confirm_gif_url,
       heading_1_color, heading_2_color, intro_text_color,
       thankyou_subtitle, outro_text_color, thankyou_subtitle_color,
@@ -738,7 +749,11 @@ router.put('/:id/settings', requireAdmin, upload.fields([
       continue_button_text, continue_button_text_color, continue_button_bg_color,
       next_button_text, next_button_text_color, next_button_bg_color,
       randomize_questions, questions_per_session,
-      enable_mascot, enable_speech, speech_language, speech_rate, speech_pitch } = req.body;
+      enable_mascot, enable_speech, speech_language, speech_rate, speech_pitch,
+      default_option_color, default_option_text_color, default_option_border_color,
+      default_option_border_width, default_option_border_radius, default_option_font_gradient,
+      default_option_bg_json, default_option_font_json, default_option_bg_gradient,
+      default_option_border_json, default_option_corners_json } = req.body;
   try {
     const [existing] = await db.query('SELECT * FROM quiz_settings WHERE game_id = ? ORDER BY id DESC LIMIT 1', [req.params.id]);
     const bgImg   = req.files?.bg_image           ? `/uploads/images/${req.files.bg_image[0].filename}`           : (bg_image_url           !== undefined ? bg_image_url           : (existing[0]?.bg_image_url           || null));
@@ -772,7 +787,18 @@ router.put('/:id/settings', requireAdmin, upload.fields([
       enable_speech !== undefined ? (enable_speech === 1 || enable_speech === true || enable_speech === '1' || enable_speech === 'true' ? 1 : 0) : 0,
       speech_language || 'en',
       parseFloat(speech_rate) || 1,
-      parseFloat(speech_pitch) || 1
+      parseFloat(speech_pitch) || 1,
+      default_option_color || '#1a1a2e',
+      default_option_text_color || '#ffffff',
+      default_option_border_color || 'transparent',
+      default_option_border_width ?? 0,
+      default_option_border_radius ?? 12,
+      default_option_font_gradient || '',
+      default_option_bg_json || null,
+      default_option_font_json || null,
+      default_option_bg_gradient || '',
+      default_option_border_json || null,
+      default_option_corners_json || null
     ];
 
     const [upd] = await db.query(
@@ -787,60 +813,20 @@ router.put('/:id/settings', requireAdmin, upload.fields([
        submit_button_text=?, submit_button_text_color=?, submit_button_bg_color=?,
        continue_button_text=?, continue_button_text_color=?, continue_button_bg_color=?,
        next_button_text=?, next_button_text_color=?, next_button_bg_color=?,
-        randomize_questions=?, questions_per_session=?,
-        enable_mascot=?, enable_speech=?, speech_language=?, speech_rate=?, speech_pitch=? WHERE game_id=?`,
+randomize_questions=?, questions_per_session=?,
+         enable_mascot=?, enable_speech=?, speech_language=?, speech_rate=?, speech_pitch=?,
+         default_option_color=?, default_option_text_color=?, default_option_border_color=?,
+         default_option_border_width=?, default_option_border_radius=?, default_option_font_gradient=?,
+         default_option_bg_json=?, default_option_font_json=?, default_option_bg_gradient=?,
+         default_option_border_json=?, default_option_corners_json=? WHERE game_id=?`,
       [...vals.slice(1), req.params.id]
     );
 
     if (upd.affectedRows === 0) {
       await db.query(
-        `INSERT INTO quiz_settings (game_id, bg_color, primary_color, show_progress, allow_back, time_per_question, heading_1, heading_2, intro_text, outro_text, win_sound_url, bg_image_url, thankyou_bg_image_url, terms_enabled, terms_text, terms_url, send_email, win_sound_id, lose_sound_id, sound_correct_id, sound_wrong_id, game_logo_url, font_family, submit_confirm_gif_url, heading_1_color, heading_2_color, intro_text_color, thankyou_subtitle, outro_text_color, thankyou_subtitle_color, start_button_text, start_button_text_color, start_button_bg_color, submit_button_text, submit_button_text_color, submit_button_bg_color, continue_button_text, continue_button_text_color, continue_button_bg_color, next_button_text, next_button_text_color, next_button_bg_color, randomize_questions, questions_per_session, enable_mascot, enable_speech, speech_language, speech_rate, speech_pitch)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO quiz_settings (game_id, bg_color, primary_color, show_progress, allow_back, time_per_question, heading_1, heading_2, intro_text, outro_text, win_sound_url, bg_image_url, thankyou_bg_image_url, terms_enabled, terms_text, terms_url, send_email, win_sound_id, lose_sound_id, sound_correct_id, sound_wrong_id, game_logo_url, font_family, submit_confirm_gif_url, heading_1_color, heading_2_color, intro_text_color, thankyou_subtitle, outro_text_color, thankyou_subtitle_color, start_button_text, start_button_text_color, start_button_bg_color, submit_button_text, submit_button_text_color, submit_button_bg_color, continue_button_text, continue_button_text_color, continue_button_bg_color, next_button_text, next_button_text_color, next_button_bg_color, randomize_questions, questions_per_session, enable_mascot, enable_speech, speech_language, speech_rate, speech_pitch, default_option_color, default_option_text_color, default_option_border_color, default_option_border_width, default_option_border_radius, default_option_font_gradient, default_option_bg_json, default_option_font_json, default_option_bg_gradient, default_option_border_json, default_option_corners_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         vals
-      );
-    }
-    await db.query('UPDATE quiz_settings SET terms_content = ? WHERE game_id = ?', [terms_content || null, req.params.id]);
-
-    // --- unique code settings (server patch) ---
-    if (req.body.code_generation_enabled !== undefined) {
-      const codeEnabled = coerceBool(req.body.code_generation_enabled);
-      const codeFrom = String(req.body.code_from || '').trim() || null;
-      const codeTo = String(req.body.code_to || '').trim() || null;
-      if (codeEnabled && (!codeFrom || !codeTo)) {
-        return res.status(400).json({ error: 'Code range (from/to) is required when code generation is on' });
-      }
-      await db.query(
-        `UPDATE quiz_settings SET code_generation_enabled=?, code_from=?, code_to=?,
-         code_show_on_thank_you=?, code_send_in_email=?, code_label=? WHERE game_id=?`,
-        [codeEnabled, codeFrom, codeTo,
-         coerceBool(req.body.code_show_on_thank_you),
-         coerceBool(req.body.code_send_in_email),
-         String(req.body.code_label || '').trim() || 'YOUR UNIQUE CODE',
-         req.params.id]
-      );
-    }
-
-    // --- voucher offers settings (server patch) ---
-    if (req.body.voucher_offers_enabled !== undefined) {
-      const voucherEnabled = coerceBool(req.body.voucher_offers_enabled);
-      const voucherItemsRaw = req.body.voucher_items;
-      let voucherItems = null;
-      if (voucherItemsRaw !== undefined) {
-        try {
-          const parsed = typeof voucherItemsRaw === 'string' ? JSON.parse(voucherItemsRaw || '[]') : voucherItemsRaw;
-          if (Array.isArray(parsed)) voucherItems = JSON.stringify(parsed.map(v => ({ voucher: String(v?.voucher || '').trim(), probability: Number(v?.probability) || 0 })).filter(v => v.voucher));
-        } catch (_) { voucherItems = null; }
-      }
-      await db.query(
-        `UPDATE quiz_settings SET voucher_offers_enabled=?, voucher_offers=?, voucher_items=?, voucher_message=?, voucher_show_on_thank_you=?, voucher_html=? WHERE game_id=?`,
-        [voucherEnabled, (req.body.voucher_offers !== undefined ? (String(req.body.voucher_offers || '').trim() || null) : null), voucherItems, (req.body.voucher_message !== undefined ? (String(req.body.voucher_message || '').trim() || null) : null), coerceBool(req.body.voucher_show_on_thank_you !== undefined ? req.body.voucher_show_on_thank_you : 1), (req.body.voucher_html !== undefined ? (String(req.body.voucher_html || '').trim() || null) : null), req.params.id]
-      );
-    }
-
-    if (req.body.one_email_only !== undefined) {
-      await db.query(
-        'UPDATE quiz_settings SET one_email_only=? WHERE game_id=?',
-        [coerceBool(req.body.one_email_only), req.params.id]
       );
     }
 
@@ -857,15 +843,15 @@ router.put('/:id/settings', requireAdmin, upload.fields([
 
 // PUT email template - NO SMTP fields
 router.put('/:id/email-template', requireAdmin, async (req, res) => {
-  const { sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled, use_full_body } = req.body;
+  const { sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled } = req.body;
   try {
     await db.query(
-      `INSERT INTO email_templates (game_id, sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled, use_full_body)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO email_templates (game_id, sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE sender_name=VALUES(sender_name), sender_email=VALUES(sender_email),
        subject=VALUES(subject), header_color=VALUES(header_color), header_text=VALUES(header_text),
-       body_html=VALUES(body_html), footer_text=VALUES(footer_text), is_enabled=VALUES(is_enabled), use_full_body=VALUES(use_full_body)`,
-      [req.params.id, sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled ? 1 : 0, use_full_body ? 1 : 0]
+       body_html=VALUES(body_html), footer_text=VALUES(footer_text), is_enabled=VALUES(is_enabled)`,
+      [req.params.id, sender_name, sender_email, subject, header_color, header_text, body_html, footer_text, is_enabled ? 1 : 0]
     );
     res.json({ success: true, message: 'Email template saved' });
   } catch (err) { console.error(err); sendError(res, err); }
@@ -894,6 +880,25 @@ router.get('/:id/stats', requireAdmin, async (req, res) => {
   } catch (err) { console.error(err); sendError(res, err); }
 });
 
+// GET UTM attribution breakdown for a game — how BOs see where players came
+// from (whatsapp share vs qr poster vs direct vs a referrer's @username link)
+router.get('/:id/traffic-sources', requireAdmin, async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT COALESCE(NULLIF(utm_source, ''), 'direct') AS source,
+             COALESCE(NULLIF(utm_medium, ''), 'organic') AS medium,
+             COUNT(*) AS plays,
+             SUM(completed = 1) AS completions
+      FROM player_sessions
+      WHERE game_id = ?
+      GROUP BY 1, 2
+      ORDER BY plays DESC
+      LIMIT 25
+    `, [req.params.id]);
+    res.json({ success: true, sources: rows });
+  } catch (err) { console.error(err); sendError(res, err); }
+});
+
 
 // GET all completed sessions with answers for a game (for responses page)
 router.get('/:id/responses', requireAdmin, async (req, res) => {
@@ -916,33 +921,6 @@ router.get('/:id/responses', requireAdmin, async (req, res) => {
         [session.id]
       );
       session.answers = answers;
-    }
-
-    // Attach the reward code each player received (quiz code generation, e.g. FL0042).
-    // Primary source: quiz_generated_codes; fallback: business_redemptions.code.
-    // Wrapped so a missing table/column can never turn Responses into a 500.
-    try {
-      if (sessions.length > 0) {
-        const ids = sessions.map(s => s.id);
-        const [codeRows] = await db.query(
-          'SELECT submission_id, generated_code FROM quiz_generated_codes WHERE game_id = ? AND submission_id IN (?) ORDER BY id ASC',
-          [req.params.id, ids]
-        );
-        const byId = new Map(codeRows.map(r => [r.submission_id, r.generated_code]));
-        let redeemById = new Map();
-        try {
-          const [redRows] = await db.query(
-            'SELECT session_id, code FROM business_redemptions WHERE session_id IN (?) AND code IS NOT NULL ORDER BY id ASC',
-            [ids]
-          );
-          redeemById = new Map(redRows.map(r => [r.session_id, r.code]));
-        } catch (_) { /* table optional */ }
-        for (const s of sessions) {
-          s.generated_code = byId.get(s.id) || redeemById.get(s.id) || null;
-        }
-      }
-    } catch (codeErr) {
-      console.error('responses: could not load generated codes:', codeErr.message);
     }
 
     // Spot Registration has no questions: every value lives on a station row.
@@ -975,8 +953,6 @@ router.get('/:id/responses', requireAdmin, async (req, res) => {
         }
         const target = bySession.get(row.session_id);
         if (!target) continue;
-        // "Measurements — Height (cm)" keeps same-named fields on different
-        // stations from colliding into one column.
         for (const [label, value] of Object.entries(answers || {})) {
           if (value === null || value === undefined || String(value).trim() === '') continue;
           target[`${row.station_name} — ${label}`] = value;
@@ -994,7 +970,7 @@ router.get('/:id/responses', requireAdmin, async (req, res) => {
           weight_kg: bmi.weight_kg,
           age_years: bmi.age_years,
           gender: bmi.gender,
-          is_adult: !!bmi.is_adult,
+          is_adult: bmi.is_adult
         } : null;
       }
     }
@@ -1009,15 +985,71 @@ router.put('/:id/status', requireAdmin, async (req, res) => {
   const allowed = ['development','testing','live'];
   if (!allowed.includes(status)) return res.status(400).json({ success: false, message: 'Invalid status' });
   try {
+    const [gameRows] = await db.query('SELECT testing_started_at FROM games WHERE id = ?', [req.params.id]);
+    const testingStartedAt = gameRows[0]?.testing_started_at || null;
+
     if (status === 'live') {
-      // Clear test player sessions & answers for this game
-      await db.query(
-        `DELETE pa FROM player_answers pa
-         INNER JOIN player_sessions ps ON pa.session_id = ps.id
-         WHERE ps.game_id = ?`, [req.params.id]
-      );
-      await db.query('DELETE FROM player_sessions WHERE game_id = ?', [req.params.id]);
-      await db.query('UPDATE games SET status=?, is_active=1 WHERE id=?', [status, req.params.id]);
+      // ── Bounded wipe: remove ONLY entries written during the most recent
+      //    testing round (started_at >= testing_started_at). Production data
+      //    from earlier live periods is preserved. If there was no tracked
+      //    testing round (e.g. brand-new game going live first time) a full
+      //    wipe is safe since no production data exists yet.
+      const startedAt = testingStartedAt;
+
+      // 1. Player answers (tied to sessions; legacy rows via join)
+      if (startedAt) {
+        await db.query(
+          `DELETE pa FROM player_answers pa
+           INNER JOIN player_sessions ps ON pa.session_id = ps.id
+           WHERE ps.game_id = ? AND ps.created_at >= ?`,
+          [req.params.id, startedAt]
+        );
+      } else {
+        await db.query(
+          `DELETE pa FROM player_answers pa
+           INNER JOIN player_sessions ps ON pa.session_id = ps.id
+           WHERE ps.game_id = ?`,
+          [req.params.id]
+        );
+      }
+      // 2. Player sessions (cascades remaining player_answers via FK)
+      if (startedAt) {
+        await db.query(
+          'DELETE FROM player_sessions WHERE game_id = ? AND created_at >= ?',
+          [req.params.id, startedAt]
+        );
+      } else {
+        await db.query('DELETE FROM player_sessions WHERE game_id = ?', [req.params.id]);
+      }
+      // 3. High scores written during testing
+      if (startedAt) {
+        await db.query(
+          'DELETE FROM player_best_scores WHERE game_id = ? AND updated_at >= ?',
+          [req.params.id, startedAt]
+        );
+      } else {
+        await db.query('DELETE FROM player_best_scores WHERE game_id = ?', [req.params.id]);
+      }
+      // 4. Points transactions awarded during testing
+      if (startedAt) {
+        await db.query(
+          'DELETE FROM pc_transactions WHERE game_id = ? AND created_at >= ?',
+          [req.params.id, startedAt]
+        );
+      } else {
+        await db.query('DELETE FROM pc_transactions WHERE game_id = ?', [req.params.id]);
+      }
+      // 5. Business redemptions created during testing
+      if (startedAt) {
+        await db.query(
+          'DELETE FROM business_redemptions WHERE game_id = ? AND created_at >= ?',
+          [req.params.id, startedAt]
+        );
+      } else {
+        await db.query('DELETE FROM business_redemptions WHERE game_id = ?', [req.params.id]);
+      }
+
+      await db.query('UPDATE games SET status=?, is_active=1, testing_started_at=NULL WHERE id=?', [status, req.params.id]);
       // Auto-sync linked BD request to live
       await db.query('UPDATE bd_requests SET status=? WHERE game_id=? AND status!=?', ['live', req.params.id, 'live']);
       // Notify the BD who requested this game
@@ -1033,8 +1065,16 @@ router.put('/:id/status', requireAdmin, async (req, res) => {
            '/bd/requests']
         );
       }
+    } else if (status === 'development') {
+      // Leaving any lifecycle state back to development clears the test window
+      await db.query('UPDATE games SET status=?, testing_started_at=NULL WHERE id=?', [status, req.params.id]);
     } else {
-      await db.query('UPDATE games SET status=? WHERE id=?', [status, req.params.id]);
+      // testing — begin/continue a testing round; keep earliest start so we
+      // wipe everything accumulated since this round began
+      await db.query(
+        'UPDATE games SET status=?, testing_started_at = IFNULL(testing_started_at, NOW()) WHERE id=?',
+        [status, req.params.id]
+      );
     }
     res.json({ success: true, message: `Game status changed to ${status}` });
   } catch (err) {

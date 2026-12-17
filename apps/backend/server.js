@@ -1,4 +1,5 @@
 const express = require("express");
+const http = require("http");
 const cors = require("cors");
 const compression = require("compression");
 const path = require("path");
@@ -7,21 +8,6 @@ require("dotenv").config();
 require("./config/env"); // Validates all required env vars — exits if missing
 
 const app = express();
-app.set('trust proxy', 1); // needed so req.protocol reflects the original HTTPS request behind nginx
-
-// PUBLIC_HTTPS_FIX: nginx does not forward X-Forwarded-Proto, so req.protocol was
-// "http" and absolute media links (sounds, images, videos) came back as http://
-// on an https page. Treat requests for a public hostname as https unless the
-// proxy already said otherwise. localhost / raw IPs are left alone.
-app.use((req, res, next) => {
-  if (!req.headers['x-forwarded-proto']) {
-    const host = String(req.headers.host || '').split(':')[0].toLowerCase();
-    const isLocal = !host || host === 'localhost' || host === '127.0.0.1' || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
-    if (!isLocal) req.headers['x-forwarded-proto'] = 'https';
-  }
-  next();
-});
-
 
 // ── Layer 1+2: CORS lockdown + security headers ─────────────────────────────
 // The frontend calls the API same-origin (baseURL '/api'), so we only allow
@@ -54,7 +40,7 @@ app.use((req, res, next) => {
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' data: blob: https:; connect-src 'self'"
+    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'"
   );
   next();
 });
@@ -80,12 +66,6 @@ app.use(compression());
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-
-// Ensure all API JSON responses are UTF-8
-app.use('/api', (req, res, next) => {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  next();
-});
 
 // ── Optimized WebP serve-through for uploaded images ─────────────────────────
 // config/upload.js generates a compressed .webp sibling for every png/jpg
@@ -123,58 +103,62 @@ const gamesRoutes = require("./routes/games");
 const templateRoutes = require("./routes/templates");
 const soundsRoutes = require("./routes/sounds");
 const uploadRoutes = require("./routes/upload");
-const quizRoutes = require("./routes/quiz");
+
 const playerRoutes = require("./routes/player");
 const clientsRoutes = require("./routes/clients");
-const spinRoutes = require("./routes/spin");
-const crosswordRoutes = require("./routes/crossword");
+const spinRoutes = require("../../games/spin/route");
+const crosswordRoutes = require("../../games/crossword/route");
 const leaderboardRoutes = require("./routes/leaderboard");
+const quizRoutes = require("../../games/quiz/route");
 const playersAdminRoutes = require("./routes/players-admin");
-const memoryRoutes = require("./routes/memory");
-const jigsawRoutes = require("./routes/jigsaw");
-const wordsearchRoutes = require("./routes/wordsearch");
-const pouringRoutes = require("./routes/pouring");
-const typerRoutes = require("./routes/typer");
-const screwRoutes = require("./routes/screw");
-const towerRoutes = require("./routes/tower");
-const snakeRoutes = require("./routes/snake");
-const catchRoutes = require("./routes/catch");
-const reactionRoutes = require("./routes/reaction");
-const mathRoutes = require("./routes/math");
-const mazeRoutes = require("./routes/maze");
-const game2048Routes = require("./routes/2048");
-const simonRoutes = require("./routes/simon");
-const bounceRoutes = require("./routes/bounce");
-const flappyRoutes = require("./routes/flappy");
+const memoryRoutes = require("../../games/memory/route");
+const jigsawRoutes = require("../../games/jigsaw/route");
+const wordsearchRoutes = require("../../games/wordsearch/route");
+const pouringRoutes = require("../../games/pouring/route");
+const typerRoutes = require("../../games/typer/route");
+const screwRoutes = require("../../games/screw/route");
+const towerRoutes = require("../../games/tower/route");
+const snakeRoutes = require("../../games/snake/route");
+const nagarajaRoutes = require("../../games/nagaraja/route");
+const catchRoutes = require("../../games/catch/route");
+const reactionRoutes = require("../../games/reaction/route");
+const mathRoutes = require("../../games/math/route");
+const mazeRoutes = require("../../games/classicmaze/route");
+const stickMazeRoutes = require("../../games/stickmaze/route");
+const game2048Routes = require("../../games/2048/route");
+const simonRoutes = require("../../games/simon/route");
+const bounceRoutes = require("../../games/bounce/route");
+const flappyRoutes = require("../../games/flappy/route");
 const canvaRoutes = require("./routes/canva");
-const connect4Routes = require("./routes/connect4");
+const connect4Routes = require("../../games/connect4/route");
 const brickImagesRoutes = require("./routes/brickImages");
-const bowlingRoutes = require("./routes/bowling");
-const sudokuRoutes = require("./routes/sudoku");
-const minesweeperRoutes = require("./routes/minesweeper");
-const wordscrambleRoutes = require("./routes/wordscramble");
-const rpsRoutes = require("./routes/rps");
-const arrowescapeRoutes = require("./routes/arrowescape");
-const spaceRoutes = require("./routes/space");
-const bejeweledRoutes = require("./routes/bejeweled");
-const candyblastRoutes = require("./routes/candyblast");
-const tetrisRoutes = require("./routes/tetris");
-const stackRoutes = require("./routes/stack");
-const whackamoleRoutes = require("./routes/whackamole");
-const hanoiRoutes = require("./routes/hanoi");
-const breakoutRoutes = require("./routes/breakout");
-const bubbleshooterRoutes = require("./routes/bubbleshooter");
-const carlaunchRoutes = require("./routes/carlaunch");
-const stressbusterRoutes = require("./routes/stressbuster");
-const soundifyRoutes = require("./routes/soundify");
-const tictactoeRoutes = require("./routes/tictactoe");
-const chessRoutes = require("./routes/chess");
-const spotRegRoutes = require('./routes/spotregistration');
-const snakeandladderRoutes = require("./routes/snakeandladder");
-const ludoRoutes = require("./routes/ludo");
-const CarromRoutes = require("./routes/Carrom");
-const tictactoemultiRoutes = require("./routes/tictactoemulti");
+const bowlingRoutes = require("../../games/bowling/route");
+const sudokuRoutes = require("../../games/sudoku/route");
+const minesweeperRoutes = require("../../games/minesweeper/route");
+const wordscrambleRoutes = require("../../games/wordscramble/route");
+const rpsRoutes = require("../../games/rps/route");
+const arrowescapeRoutes = require("../../games/arrowescape/route");
+const spaceRoutes = require("../../games/space/route");
+const bejeweledRoutes = require("../../games/bejeweled/route");
+const candyblastRoutes = require("../../games/candyblast/route");
+const tetrisRoutes = require("../../games/tetris/route");
+const stackRoutes = require("../../games/stack/route");
+const whackamoleRoutes = require("../../games/whackamole/route");
+const hanoiRoutes = require("../../games/hanoi/route");
+const breakoutRoutes = require("../../games/breakout/route");
+const bubbleshooterRoutes = require("../../games/bubbleshooter/route");
+const carlaunchRoutes = require("../../games/carlaunch/route");
+const stressbusterRoutes = require("../../games/stressbuster/route");
+const soundifyRoutes = require("../../games/soundify/route");
+const tictactoeRoutes = require("../../games/tictactoe/route");
+const chessRoutes = require("../../games/chess/route");
+const chessRealtime = require("../../games/chess/realtime");
+const snakeandladderRoutes = require("../../games/snakeandladder/route");
+const ludoRoutes = require("../../games/ludo/route");
+const CarromRoutes = require("../../games/carrom/route");
+const tictactoemultiRoutes = require("../../games/tictactoemulti/route");
 const businessOwnerRoutes = require("./routes/businessOwner");
+const spotRegRoutes = require("../../games/spotreg/route");
 const businessDevRoutes = require("./routes/businessDev");
 const franchiseRoutes = require("./routes/franchise");
 const internalTeamRoutes = require("./routes/internalTeam");
@@ -184,7 +168,7 @@ const { requireAdmin } = require("./middleware/auth");
 const notificationsRoutes = require("./routes/notifications");
 const systemRoutes = require("./routes/system");
 const translateRoutes = require("./routes/translate");
-const { stopCompanion } = require("./libretranslateCompanion");
+const { startCompanion, stopCompanion } = require("./libretranslateCompanion");
 
 app.use("/api/auth", authRoutes);
 app.use("/api/pauth", pauthRoutes);
@@ -192,12 +176,13 @@ app.use("/api/games", requireAdmin, gamesRoutes);
 app.use("/api/templates", requireAdmin, templateRoutes);
 app.use("/api/sounds", requireAdmin, soundsRoutes);
 app.use("/api/upload", requireAdmin, uploadRoutes);
-app.use("/api/quiz", requireAdmin, quizRoutes);
+
 app.use("/api/play", playerRoutes);
 app.use("/api/clients", requireAdmin, clientsRoutes);
 app.use("/api/spin", requireAdmin, spinRoutes);
 app.use("/api/crossword", requireAdmin, crosswordRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
+app.use("/api/quiz", quizRoutes);
 app.use("/api/players-admin", requireAdmin, playersAdminRoutes);
 app.use("/api/memory", requireAdmin, memoryRoutes);
 app.use("/api/jigsaw", requireAdmin, jigsawRoutes);
@@ -207,10 +192,12 @@ app.use("/api/typer", requireAdmin, typerRoutes);
 app.use("/api/screw", requireAdmin, screwRoutes);
 app.use("/api/tower", requireAdmin, towerRoutes);
 app.use("/api/snake", requireAdmin, snakeRoutes);
+app.use("/api/nagaraja", requireAdmin, nagarajaRoutes);
 app.use("/api/catch", requireAdmin, catchRoutes);
 app.use("/api/reaction", requireAdmin, reactionRoutes);
 app.use("/api/math", requireAdmin, mathRoutes);
-app.use("/api/maze", requireAdmin, mazeRoutes);
+app.use("/api/classicmaze", mazeRoutes); // No requireAdmin — /generate & /progress must be accessible to players; routes carry their own auth middleware
+app.use("/api/stickmaze", stickMazeRoutes); // No requireAdmin — same player-facing routes
 app.use("/api/2048", game2048Routes);
 app.use("/api/simon", requireAdmin, simonRoutes);
 app.use("/api/bounce", requireAdmin, bounceRoutes);
@@ -224,7 +211,7 @@ app.use("/api/minesweeper", requireAdmin, minesweeperRoutes);
 app.use("/api/wordscramble", requireAdmin, wordscrambleRoutes);
 app.use("/api/rps", requireAdmin, rpsRoutes);
 app.use("/api/arrowescape", requireAdmin, arrowescapeRoutes);
-app.use("/api/space", requireAdmin, spaceRoutes);
+app.use("/api/space", spaceRoutes); // No requireAdmin — GET by-slug must be accessible to players; all admin CRUD routes carry their own auth middleware
 app.use("/api/bejeweled", requireAdmin, bejeweledRoutes);
 app.use("/api/candyblast", requireAdmin, candyblastRoutes);
 app.use("/api/tetris", requireAdmin, tetrisRoutes);
@@ -238,7 +225,6 @@ app.use("/api/stressbuster", requireAdmin, stressbusterRoutes);
 app.use("/api/soundify", requireAdmin, soundifyRoutes);
 app.use("/api/tictactoe", requireAdmin, tictactoeRoutes);
 app.use("/api/chess", chessRoutes); // No requireAdmin — GET settings must be accessible to players; PUT/POST routes use their own auth middleware
-app.use(["/api/spotreg", "/api/spotregistration"], spotRegRoutes);
 app.use("/api/snakeandladder", requireAdmin, snakeandladderRoutes);
 app.use("/api/ludo", requireAdmin, ludoRoutes);
 app.use("/api/Carrom", requireAdmin, CarromRoutes);
@@ -251,6 +237,7 @@ app.use("/api/notifications", auth, notificationsRoutes);
 app.use("/api/internal-team/notifications", itAuth, notificationsRoutes);
 app.use("/api/system", requireAdmin, systemRoutes);
 app.use("/api/translate", auth, translateRoutes);
+app.use(["/api/spotreg", "/api/spotregistration"], spotRegRoutes);
 
 const { startPCResetCron } = require('./cron/pcReset');
 startPCResetCron();
@@ -285,18 +272,15 @@ const OG_TEMPLATE = `<!DOCTYPE html>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>__TITLE__</title>
     <meta property="og:title" content="__TITLE__" />
+    <meta name="description" content="__DESCRIPTION__" />
     <meta property="og:description" content="__DESCRIPTION__" />
     <meta property="og:image" content="__IMAGE__" />
-    <meta property="og:image:width" content="__WIDTH__" />
-    <meta property="og:image:height" content="__HEIGHT__" />
     <meta property="og:url" content="__URL__" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="__TITLE__" />
     <meta name="twitter:description" content="__DESCRIPTION__" />
     <meta name="twitter:image" content="__IMAGE__" />
-    <meta name="twitter:image:width" content="__WIDTH__" />
-    <meta name="twitter:image:height" content="__HEIGHT__" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
@@ -306,145 +290,6 @@ const OG_TEMPLATE = `<!DOCTYPE html>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>`;
-
-// Map each game category to its per-game settings table. Each game builder
-// saves its logo + meta_description into its OWN settings table, and social
-// crawlers (Facebook/WhatsApp) don't run JS — so we must resolve the right
-// table server-side to inject the customized image/text into index.html.
-const CATEGORY_SETTINGS = {
-  quiz: 'quiz_settings', crossword: 'crossword_settings', spin: 'spin_settings',
-  memory: 'memory_settings', jigsaw: 'jigsaw_settings', wordsearch: 'wordsearch_settings',
-  pouring: 'pouring_settings', typer: 'typer_settings', screw: 'screw_settings', tower: 'tower_settings',
-  math: 'math_settings', maze: 'maze_settings', '2048': 'game2048_settings',
-  snake: 'snake_settings', catch: 'catch_settings', reaction: 'reaction_settings',
-  simon: 'simon_settings', connect4: 'connect4_settings', flappy: 'flappy_settings',
-  bounce: 'bounce_settings', space: 'space_settings', bejeweled: 'bejeweled_settings',
-  tetris: 'tetris_settings', stack: 'stack_settings', whackamole: 'whackamole_settings',
-  hanoi: 'hanoi_settings', breakout: 'breakout_settings', bubbleshooter: 'bubbleshooter_settings',
-  carlaunch: 'carlaunch_settings', tictactoe: 'tictactoe_settings', stressbuster: 'stressbuster_settings',
-  soundify: 'soundify_settings', arrowescape: 'arrowescape_settings', bowling: 'bowling_settings',
-  sudoku: 'sudoku_settings', minesweeper: 'minesweeper_settings', wordscramble: 'wordscramble_settings',
-  rps: 'rps_settings',
-  spotregistration: 'spotreg_settings',
-  snakeandladder: 'snake_ladder_settings', ludo: 'ludo_settings',
-  Carrom: 'Carrom_settings', carrom: 'Carrom_settings', tictactoemultiplayer: 'tictactoe_multi_settings',
-};
-
-// Resolve a game's OG title/description/image from its row + category settings
-// table. Returns null if the game slug isn't found.
-async function resolveGameOG(req, gameSlug, clientSlug) {
-  const db = require('./config/db');
-
-  const baseUrl = `${req.protocol}://${req.get('host')}`;
-
-  // LEFT JOIN clients so games with no client still resolve; when a client slug
-  // is present allow it to be null (mirrors the /api/play lookup).
-  let game;
-  if (clientSlug) {
-    const [games] = await db.query(`
-      SELECT g.id, g.name, g.slug, g.category, g.description, g.meta_description,
-             g.game_logo_url as g_logo
-      FROM games g LEFT JOIN clients c ON g.client_id = c.id
-      WHERE g.slug = ? AND (c.slug = ? OR c.slug IS NULL)
-      LIMIT 1
-    `, [gameSlug, clientSlug]);
-    game = games[0];
-  } else {
-    const [games] = await db.query(`
-      SELECT g.id, g.name, g.slug, g.category, g.description, g.meta_description,
-             g.game_logo_url as g_logo
-      FROM games g
-      WHERE g.slug = ?
-      LIMIT 1
-    `, [gameSlug]);
-    game = games[0];
-  }
-
-  if (!game) return null;
-
-  const table = CATEGORY_SETTINGS[game.category];
-
-  let metaDesc = game.meta_description || null;
-  let logo = game.g_logo || null;
-
-  if (table) {
-    try {
-      const [rows] = await db.query(
-        `SELECT game_logo_url, meta_description FROM ${table} WHERE game_id = ? ORDER BY id DESC LIMIT 1`,
-        [game.id]
-      );
-      if (rows[0]) {
-        if (rows[0].game_logo_url) logo = rows[0].game_logo_url;
-        if (rows[0].meta_description) metaDesc = rows[0].meta_description;
-      }
-    } catch (e) {
-      console.error('OG settings lookup error:', e.message);
-    }
-  }
-
-  const toAbs = (url) => url && (url.startsWith('http') ? url : `${baseUrl}${url}`);
-  const image = toAbs(logo) || `${baseUrl}/og-image.png`;
-  const title = game.name || 'Play this game';
-  const description = metaDesc || game.description || `Play ${game.name} and win exciting rewards!`;
-  const url = `${baseUrl}${req.originalUrl.split('?')[0]}`;
-
-  // Detect the logo's real pixel dimensions so the og:image:width/height tags
-  // are accurate regardless of orientation (landscape/square/portrait logos).
-  // Pass the raw source (relative path or remote URL) so local uploads are read
-  // straight off disk instead of round-tripping through an HTTP fetch.
-  // Falls back to 1200x630 if detection fails.
-  const size = await detectImageSize(logo);
-
-  return { title, description, image, url, width: size.width, height: size.height };
-}
-
-// Determine the pixel width/height of an OG image as fast as possible.
-// - Local upload paths (e.g. /uploads/images/x.png) are read from disk via sharp.
-// - Remote URLs are fetched and parsed with sharp.
-// Falls back to 1200x630 on any error so crawlers get something to work with.
-async function detectImageSize(imageSrc) {
-  const fallback = { width: 1200, height: 630 };
-  if (!imageSrc) return fallback;
-  try {
-    const sharp = require('sharp');
-    let buffer;
-    if (/^https?:\/\//i.test(imageSrc)) {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 4000);
-      try {
-        const resp = await fetch(imageSrc, { signal: ctrl.signal });
-        clearTimeout(t);
-        if (!resp.ok) return fallback;
-        const arr = await resp.arrayBuffer();
-        buffer = Buffer.from(arr);
-      } catch {
-        clearTimeout(t);
-        return fallback;
-      }
-    } else {
-      // Local path: server.js lives in apps/backend, uploads under ./uploads
-      const localPath = path.join(__dirname, imageSrc.replace(/^\//, ''));
-      if (!fs.existsSync(localPath)) return fallback;
-      buffer = fs.readFileSync(localPath);
-    }
-    const meta = await sharp(buffer).metadata();
-    if (meta.width && meta.height) return { width: meta.width, height: meta.height };
-  } catch (e) {
-    console.error('OG image size detection error:', e.message);
-  }
-  return fallback;
-}
-
-// Render the OG template from resolved metadata.
-function renderOG(meta) {
-  return OG_TEMPLATE
-    .replace(/__TITLE__/g, meta.title)
-    .replace(/__DESCRIPTION__/g, meta.description)
-    .replace(/__IMAGE__/g, meta.image)
-    .replace(/__WIDTH__/g, meta.width || 1200)
-    .replace(/__HEIGHT__/g, meta.height || 630)
-    .replace(/__URL__/g, meta.url);
-}
 
 // Serve static frontend assets in production.
 // Hashed build assets are immutable → long cache; index.html stays fresh so
@@ -461,44 +306,55 @@ if (fs.existsSync(FRONTEND_DIST)) {
   }));
 }
 
-// Spot Registration share links are /play/spotreg/:gameSlug[/:clientSlug].
-// They must be registered BEFORE the generic /play/:a/:b routes below, which
-// would otherwise read "spotreg" as the game slug and find nothing.
-app.get('/play/spotreg/:gameSlug{/:clientSlug}', async (req, res) => {
-  const ua = req.headers['user-agent'] || '';
-
-  if (SOCIAL_BOTS.test(ua)) {
-    try {
-      const meta = await resolveGameOG(req, req.params.gameSlug, req.params.clientSlug || null);
-      if (meta) {
-        return res.type('html').send(renderOG(meta));
-      }
-    } catch (err) {
-      console.error('OG tag error (spotreg):', err.message);
-    }
-  }
-
-  if (fs.existsSync(INDEX_HTML_PATH)) {
-    return res.sendFile(INDEX_HTML_PATH);
-  }
-  res.status(404).send('Frontend not built. Run npm run build first.');
-});
-
 // Serve frontend HTML with OG tags for social media crawlers.
-// Two-segment URL: /play/:gameSlug/:clientSlug (branded game share link)
-app.get('/play/:gameSlug/:clientSlug', async (req, res) => {
+// Covers BOTH URL forms: /play/:gameSlug and /play/:gameSlug/:clientSlug.
+// Social crawlers (WhatsApp/Meta/Twitter) don't run JS, so they must get tags
+// from the raw server HTML — not from React's client-side <head> mutations.
+const serveOGTags = async (req, res, gameSlug, clientSlug) => {
   const ua = req.headers['user-agent'] || '';
+  if (!SOCIAL_BOTS.test(ua)) return false;
 
-  if (SOCIAL_BOTS.test(ua)) {
-    try {
-      const meta = await resolveGameOG(req, req.params.gameSlug, req.params.clientSlug);
-      if (meta) {
-        return res.type('html').send(renderOG(meta));
-      }
-    } catch (err) {
-      console.error('OG tag error:', err.message);
+  try {
+    const db = require('./config/db');
+    const baseSelect = `
+      SELECT g.name, g.slug, g.description, g.meta_description, g.game_logo_url as g_logo,
+             COALESCE(qs.game_logo_url, g.game_logo_url) as game_logo_url,
+             qs.bg_image_url,
+             c.company_name, c.slug as client_slug
+      FROM games g JOIN clients c ON g.client_id = c.id
+      LEFT JOIN quiz_settings qs ON qs.game_id = g.id
+    `;
+    const [rows] = clientSlug
+      ? await db.query(`${baseSelect} WHERE g.slug = ? AND c.slug = ?`, [gameSlug, clientSlug])
+      : await db.query(`${baseSelect} WHERE g.slug = ? ORDER BY qs.id DESC LIMIT 1`, [gameSlug]);
+
+    const game = rows && rows.length ? rows[0] : null;
+    if (game) {
+      const baseUrl = `${req.protocol}://${req.get('host')}`;
+      const gameUrl = `${baseUrl}/play/${game.slug}/${game.client_slug}`;
+      const title = game.name || 'Play this game';
+      const description = game.meta_description || game.description || `Play ${game.name} and win exciting rewards!`;
+      const image = game.game_logo_url
+        ? (game.game_logo_url.startsWith('http') ? game.game_logo_url : `${baseUrl}${game.game_logo_url}`)
+        : `${baseUrl}/favicon.png`;
+
+      let html = OG_TEMPLATE
+        .replace(/__TITLE__/g, title)
+        .replace(/__DESCRIPTION__/g, description)
+        .replace(/__IMAGE__/g, image)
+        .replace(/__URL__/g, gameUrl);
+
+      res.type('html').send(html);
+      return true;
     }
+  } catch (err) {
+    console.error('OG tag error:', err.message);
   }
+  return false;
+};
+
+app.get('/play/:gameSlug/:clientSlug', async (req, res) => {
+  if (await serveOGTags(req, res, req.params.gameSlug, req.params.clientSlug)) return;
 
   // For regular users, serve the SPA index.html (React Router handles routing)
   if (fs.existsSync(INDEX_HTML_PATH)) {
@@ -507,23 +363,10 @@ app.get('/play/:gameSlug/:clientSlug', async (req, res) => {
   res.status(404).send('Frontend not built. Run npm run build first.');
 });
 
-// Single-segment player URL (e.g. /play/guess-the-hair-style) — matching the
-// frontend route `/play/:gameName` for un-branded games.
+// Single-segment play URL (no client slug) — must also serve OG tags.
 app.get('/play/:gameSlug', async (req, res) => {
-  const ua = req.headers['user-agent'] || '';
+  if (await serveOGTags(req, res, req.params.gameSlug, null)) return;
 
-  if (SOCIAL_BOTS.test(ua)) {
-    try {
-      const meta = await resolveGameOG(req, req.params.gameSlug, null);
-      if (meta) {
-        return res.type('html').send(renderOG(meta));
-      }
-    } catch (err) {
-      console.error('OG tag error:', err.message);
-    }
-  }
-
-  // For regular users, serve the SPA index.html (React Router handles routing)
   if (fs.existsSync(INDEX_HTML_PATH)) {
     return res.sendFile(INDEX_HTML_PATH);
   }
@@ -552,12 +395,20 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 8080;
 
+// HTTP server wrapping the Express app so WebSocket upgrades (chess online
+// mode at /ws/chess) share the same port as the REST API.
+const server = http.createServer(app);
+chessRealtime.attach(server);
+
 // Run DB migrations on startup (idempotent — safe to run every time)
 const initDB = require('./config/initDB');
 initDB()
   .then(() => {
-    app.listen(PORT, () => {
+    server.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
+      // Auto-start the translation companion (LibreTranslate) so it comes up
+      // with the backend — no manual step on restart.
+      startCompanion();
     });
 
     const shutdown = () => {

@@ -2,6 +2,15 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import CountUp from "../components/CountUp";
 import MascotBubble from "../components/MascotBubble";
 import MascotCursor from "../components/MascotCursor";
+import { CoverflowCarousel } from "../components/ui/coverflow-carousel";
+
+const Arr = ({ size = 20 }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5"
+    strokeLinecap="round" strokeLinejoin="round" style={{ width: size, height: size }}>
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="12 5 19 12 12 19" />
+  </svg>
+);
 
 /* ─── DATA ─────────────────────────────────────────── */
 const NAV = [
@@ -20,14 +29,6 @@ const GAME_DROPDOWN = [
   { icon: "🧩", label: "Quiz Game"    },
   { icon: "🎁", label: "Scratch Cards"},
   { icon: "🏆", label: "Contests"     },
-];
-
-const HERO_CARDS = [
-  { label: "Quiz Games",       sub: "Brand trivia & personality tests",     color: "#9210f6", emoji: "🧩", stat: "20+",   statLabel: "Games Played"        },
-  { label: "Scratch Cards",    sub: "Instant reveal & coupon rewards",      color: "#610497", emoji: "🎁", stat: "50+", statLabel: "Leads Generated"      },
-  { label: "Spin the Wheel",   sub: "High-converting reward mechanics",     color: "#7C3AED", emoji: "🎡", stat: "10+", statLabel: "Campaigns Run"        },
-  { label: "Photo Contests",   sub: "UGC & social virality campaigns",      color: "#4F46E5", emoji: "📸", stat: "10+",  statLabel: "Happy Clients"        },
-  { label: "Casual Games",     sub: "Tile match · Memory · Word scramble",  color: "#9210f6", emoji: "🕹️", stat: "94%",   statLabel: "Engagement Rate"      },
 ];
 
 const SERVICES = [
@@ -152,7 +153,7 @@ body:not(.cursor-visible) .cursor-dot,body:not(.cursor-visible) .cursor-ring{opa
 .login-link{font-family:var(--fb);font-size:13.5px;font-weight:700;color:#fff!important;padding:7px 18px;border-radius:100px;border:1px solid rgba(146,16,246,0.45)!important;background:rgba(146,16,246,0.12);transition:background .2s,border-color .2s!important;cursor:none; margin-right:40px;}
 .login-link:hover{background:rgba(146,16,246,0.28)!important;border-color:rgba(146,16,246,0.7)!important}
 .login-link::after{display:none!important}
-.nav-btn-cta{position:relative;overflow:hidden;display:inline-flex;align-items:center;height:38px;padding:0 22px;border-radius:100px;border:none;background:linear-gradient(90deg,var(--purple2),var(--purple));text-decoration:none;cursor:none;white-space:nowrap;font-family:var(--fb);font-weight:700;font-size:13px;color:#fff;transition:opacity .2s}
+.nav-btn-cta{position:relative;overflow:hidden;display:inline-flex;align-items:center;height:38px;padding:0 22px;border-radius:100px;border:none;background:linear-gradient(90deg,#610497,#9210f6);text-decoration:none;cursor:none;white-space:nowrap;font-family:'DM Sans',sans-serif;font-weight:700;font-size:13px;color:#fff;transition:opacity .2s}
 .nav-btn-cta:hover{opacity:.85}
 .ham{display:none;flex-direction:column;gap:5px;background:none;border:none;cursor:none;padding:4px}
 .ham span{display:block;width:22px;height:2px;background:#fff;border-radius:2px;transition:all .3s}
@@ -163,7 +164,7 @@ body:not(.cursor-visible) .cursor-dot,body:not(.cursor-visible) .cursor-ring{opa
 .mob-overlay.open{display:flex}
 .mob-overlay a{font-family:var(--fh);font-size:26px;color:#fff;text-decoration:none;opacity:.80;transition:opacity .2s}
 .mob-overlay a:hover{opacity:1}
-.mob-cta{margin-top:8px;padding:14px 40px;border-radius:100px;background:linear-gradient(90deg,var(--purple2),var(--purple));color:#fff;font-family:var(--fb);font-size:17px;font-weight:700;text-decoration:none}
+.mob-cta{margin-top:8px;padding:14px 40px;border-radius:100px;background:linear-gradient(90deg,#610497,#9210f6);color:#fff;font-family:'DM Sans',sans-serif;font-size:17px;font-weight:700;text-decoration:none}
 
 /* DROPDOWN */
 .dd-wrap{position:relative}
@@ -186,40 +187,16 @@ body:not(.cursor-visible) .cursor-dot,body:not(.cursor-visible) .cursor-ring{opa
 .ghost-btn:hover{background:rgba(255,255,255,0.07);border-color:rgba(255,255,255,0.4)}
 
 /* HERO */
-#home{width:100%;min-height:100svh;padding:110px 6% 60px;display:flex;align-items:center;position:relative;overflow:hidden;background:radial-gradient(ellipse 80% 70% at 50% 0%,rgba(146,16,246,0.18) 0%,transparent 70%)}
-.hero-inner{width:100%;max-width:1440px;margin:0 auto;display:grid;grid-template-columns:1fr 420px;gap:60px;align-items:center}
-.hero-kicker{display:inline-flex;align-items:center;gap:8px;padding:5px 14px;border-radius:100px;background:rgba(146,16,246,0.12);border:1px solid rgba(146,16,246,0.28);font-family:var(--fb);font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--purple);margin-bottom:22px}
+#home{width:100%;min-height:100svh;padding:110px 6% 60px;display:flex;align-items:center;position:relative;overflow:hidden;background:radial-gradient(ellipse 80% 70% at 50% 0%,rgba(146,16,246,0.18) 0%,transparent 70%),linear-gradient(90deg,rgba(10,10,24,0.88) 0%,rgba(10,10,24,0.72) 35%,rgba(10,10,24,0.35) 60%,rgba(10,10,24,0.05) 100%),url('/business-hero-bg.png') center/cover no-repeat,var(--bg)}
+.hero-inner{width:100%;max-width:1440px;margin:0 auto;display:flex;flex-direction:column;align-items:flex-start}
 .hero-h1{font-family:var(--fh);font-size:clamp(32px,4.8vw,68px);font-weight:400;line-height:1.15;letter-spacing:-0.01em;margin-bottom:18px}
 .hero-h1 span{background:linear-gradient(90deg,var(--purple),var(--purple3),var(--purple4));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
 .hero-sub{font-family:var(--fb);font-size:17px;color:var(--muted);line-height:1.70;max-width:480px;margin-bottom:34px}
 .hero-actions{display:flex;align-items:center;gap:14px;margin-bottom:40px}
-.hero-stats{display:flex;gap:0;margin-bottom:36px}
-.hst{padding:0 24px;display:flex;flex-direction:column;gap:3px}
-.hst:not(:last-child){border-right:1px solid rgba(255,255,255,0.10);margin-right:0}
-.hst:first-child{padding-left:0}
-.hst-n{font-family:var(--fh);font-size:clamp(18px,2vw,26px);font-weight:400;line-height:1}
-.hst-l{font-family:var(--fb);font-size:11px;color:var(--muted);letter-spacing:.4px}
 .hero-trust{display:flex;flex-direction:column;gap:10px}
 .trust-label{font-family:var(--fb);font-size:11px;color:rgba(255,255,255,0.38);letter-spacing:.5px;text-transform:uppercase}
-.trust-logos{display:flex;flex-wrap:wrap;gap:8px}
-.trust-logo{padding:6px 14px;border-radius:100px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);font-family:var(--fb);font-size:11px;font-weight:600;color:rgba(255,255,255,0.55)}
-
-/* YSTACK */
-.ystack-stage{height:520px;position:relative;perspective:1200px;perspective-origin:50% 50%}
-.ycard{width:340px;height:340px;position:absolute;left:50%;top:50%;margin-left:-90px;margin-top:-155px;border-radius:24px;overflow:hidden;border:1px solid rgba(255,255,255,0.13);transition:transform .72s cubic-bezier(.22,1,.36,1),opacity .72s;will-change:transform,opacity;cursor:none;backface-visibility:hidden;transform:var(--y-transform,translateY(0) translateZ(0));opacity:var(--y-op,1)}
-.ycard.yp0{--y-transform:translateY(0) translateZ(0) rotateX(0deg) scale(1);--y-op:1;z-index:10;box-shadow:0 32px 80px rgba(0,0,0,.7),0 0 40px rgba(146,16,246,0.12)}
-.ycard.yp1{--y-transform:translateY(120px) translateZ(-120px) rotateX(-28deg) scale(0.82);--y-op:0.32;z-index:5}
-.ycard.yp-1{--y-transform:translateY(-120px) translateZ(-120px) rotateX(28deg) scale(0.82);--y-op:0.62;z-index:7;box-shadow:0 20px 50px rgba(0,0,0,.5)}
-.ycard.yp2,.ycard.yp-2{--y-op:0;z-index:1}
-.ycard-img{width:100%;height:70%;object-fit:cover}
-.ycard-body{padding:14px 18px;background:rgba(15,5,30,0.92);backdrop-filter:blur(20px);flex:1;display:flex;flex-direction:column;gap:6px}
-.ycard-tag{display:inline-flex;align-items:center;padding:3px 11px;border-radius:100px;font-family:var(--fb);font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;width:fit-content}
-.ycard-label{font-family:var(--fh);font-size:16px;color:#fff;line-height:1.2}
-.ycard-sub{font-family:var(--fb);font-size:11px;color:var(--muted)}
-.ycard-stat{font-family:var(--fh);font-size:24px;color:#fff;line-height:1}
-.ystack-dots{position:absolute;right:-28px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:7px}
-.ydot{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,0.20);transition:background .3s,height .3s}
-.ydot.active{background:var(--purple);height:20px;border-radius:3px}
+.trust-logos{display:grid;grid-template-columns:repeat(6,auto);justify-content:start;gap:8px}
+.trust-logo{padding:6px 14px;border-radius:100px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);font-family:var(--fb);font-size:11px;font-weight:600;color:rgba(255,255,255,0.55);white-space:nowrap;text-align:center}
 
 /* SERVICES */
 #services{width:100%;padding:90px 6% 70px;overflow:hidden}
@@ -315,41 +292,33 @@ body:not(.cursor-visible) .cursor-dot,body:not(.cursor-visible) .cursor-ring{opa
 @keyframes closeIn{from{opacity:0;transform:scale(0) rotate(180deg)}to{opacity:1;transform:scale(1) rotate(0deg)}}
 .hex-close:hover{background:rgba(255,255,255,.12);color:#fff;transform:rotate(90deg)}
 
-/* BRAND CAROUSEL */
+/* BRAND CAROUSEL (CoverflowCarousel) */
 .carousel-section{padding:60px 0 90px;overflow:hidden;position:relative}
-.carousel-header{text-align:center;margin-bottom:52px;padding:0 6%}
+.carousel-header{text-align:center;margin-bottom:20px;padding:0 6%}
 .carousel-header h3{font-family:var(--fh);font-size:clamp(22px,3.2vw,42px);font-weight:400;letter-spacing:-0.01em;margin-bottom:10px}
 .carousel-header h3 span{background:linear-gradient(90deg,var(--purple),var(--purple3));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
 .carousel-header p{font-family:var(--fb);font-size:15px;color:var(--muted)}
-.carousel-stage{position:relative;height:500px;perspective:1400px;perspective-origin:50% 50%}
-.cov-card{position:absolute;width:320px;height:440px;left:50%;top:50%;margin-left:-160px;margin-top:-220px;border-radius:24px;overflow:hidden;cursor:none;transition:transform .72s cubic-bezier(.22,1,.36,1),opacity .72s;will-change:transform,opacity;border:1px solid rgba(255,255,255,.13)}
-.cov-card.pos-0{transform:translateX(0) translateZ(0) rotateY(0deg) scale(1);opacity:1;z-index:10;box-shadow:0 0 0 1px rgba(255,255,255,.18),0 32px 80px rgba(0,0,0,.70),0 0 60px rgba(146,16,246,0.08);pointer-events:all}
-.cov-card.pos-1{transform:translateX(260px) translateZ(-200px) rotateY(-28deg) scale(0.82);opacity:.62;z-index:5;pointer-events:all}
-.cov-card.pos--1{transform:translateX(-260px) translateZ(-200px) rotateY(28deg) scale(0.82);opacity:.62;z-index:5;pointer-events:all}
-.cov-card.pos-2{transform:translateX(450px) translateZ(-400px) rotateY(-40deg) scale(0.62);opacity:.22;z-index:2;pointer-events:none}
-.cov-card.pos--2{transform:translateX(-450px) translateZ(-400px) rotateY(40deg) scale(0.62);opacity:.22;z-index:2;pointer-events:none}
-.cov-card.pos-hidden{transform:translateX(0) translateZ(-600px) scale(.4);opacity:0;z-index:0;pointer-events:none}
-.cov-top{height:100%;display:flex;flex-direction:column;padding:26px 24px 22px;position:relative;background:rgba(255,255,255,.06);backdrop-filter:blur(20px)}
-.cov-glow{position:absolute;top:-60px;left:-60px;right:-60px;height:200px;border-radius:50%;filter:blur(60px);opacity:.22;pointer-events:none}
-.cov-img{position:absolute;bottom:0;left:0;right:0;height:46%;overflow:hidden}
-.cov-img img{width:100%;height:100%;object-fit:cover;object-position:center 30%;transition:transform .5s}
-.cov-card.pos-0:hover .cov-img img{transform:scale(1.06)}
-.cov-img::before{content:'';position:absolute;top:0;left:0;right:0;height:60px;z-index:1;background:linear-gradient(to bottom,rgba(255,255,255,.06),transparent)}
-.cov-body{position:relative;z-index:2;display:flex;flex-direction:column;flex:1}
-.cov-tag{display:inline-flex;align-items:center;padding:4px 13px;border-radius:100px;font-family:var(--fb);font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin-bottom:12px;width:fit-content}
-.cov-name{font-family:var(--fh);font-size:24px;font-weight:400;letter-spacing:-0.01em;line-height:1;margin-bottom:4px;color:#fff}
-.cov-headline{font-family:var(--fb);font-size:12.5px;font-weight:600;color:rgba(255,255,255,.55);margin-bottom:16px}
-.cov-bullets{list-style:none;display:flex;flex-direction:column;gap:7px;margin-bottom:18px}
-.cov-bullets li{display:flex;align-items:center;gap:9px;font-family:var(--fb);font-size:12px;color:rgba(255,255,255,.78)}
-.cov-check{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:900;flex-shrink:0;color:#fff}
-.cov-btn{display:inline-flex;align-items:center;gap:7px;padding:9px 20px;border-radius:100px;font-family:var(--fb);font-size:12px;font-weight:700;color:#fff;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.10);cursor:none;width:fit-content;transition:background .2s;text-decoration:none}
-.cov-btn:hover{background:rgba(255,255,255,.20)}
-.carousel-controls{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:36px;padding:0 6%}
-.carousel-arrow{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);color:#fff;display:grid;place-items:center;cursor:none;transition:background .22s,transform .22s;flex-shrink:0}
-.carousel-arrow:hover{background:rgba(255,255,255,.14);transform:scale(1.08)}
-.carousel-dots{display:flex;align-items:center;gap:8px}
-.cdot{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.25);cursor:none;transition:background .3s,width .3s}
-.cdot.active{background:#fff;width:22px;border-radius:4px}
+
+/* The CoverflowCarousel renders centred info for the active card via the
+   content slot. Colours, tag pill, bullets and CTA mirror the old in-card
+   layout so the section keeps its identity. */
+.cov-info{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0;margin-top:8px;padding:0 6%}
+.cov-info .cov-tag{display:inline-flex;align-items:center;padding:4px 13px;border-radius:100px;font-family:var(--fb);font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin-bottom:12px}
+.cov-info .cov-name{font-family:var(--fh);font-size:clamp(20px,2.4vw,28px);font-weight:400;letter-spacing:-0.01em;line-height:1.1;color:#fff}
+.cov-info .cov-headline{font-family:var(--fb);font-size:13px;font-weight:600;color:rgba(255,255,255,.55);margin:4px 0 14px}
+.cov-info .cov-bullets{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;margin:0 0 18px;padding:0;max-width:560px}
+.cov-info .cov-bullets li{display:flex;align-items:center;gap:8px;font-family:var(--fb);font-size:12.5px;color:rgba(255,255,255,.78)}
+.cov-info .cov-check{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:900;flex-shrink:0;color:#fff}
+.cov-info .cov-btn{display:inline-flex;align-items:center;gap:7px;padding:9px 20px;border-radius:100px;font-family:var(--fb);font-size:12px;font-weight:700;color:#fff;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.10);width:fit-content;transition:background .2s;text-decoration:none}
+.cov-info .cov-btn:hover{background:rgba(255,255,255,.20)}
+
+/* Cards must stay square: the stage wrapper is exactly one card-width tall,
+   so a taller card gets its bottom clipped by the frame's overflow-hidden
+   (the "invisible border" cut). A subtle edge + shadow keeps cards readable
+   against the dark background. */
+.carousel-cf .cov-card-frame{border:1px solid rgba(255,255,255,.16);box-shadow:0 24px 60px rgba(0,0,0,.65),0 0 44px rgba(146,16,246,.10)}
+.carousel-cf .cov-card-frame img{transition:transform .5s}
+.carousel-cf .cov-card-frame:hover img{transform:scale(1.06)}
 
 /* CHANGING TEXT */
 .changing-section{padding:80px 6%;text-align:center;position:relative;overflow:hidden;background:radial-gradient(ellipse 60% 80% at 50% 50%,rgba(146,16,246,0.08) 0%,transparent 70%)}
@@ -406,19 +375,12 @@ body:not(.cursor-visible) .cursor-dot,body:not(.cursor-visible) .cursor-ring{opa
 .rg-item{animation:rgSlideIn .5s cubic-bezier(.22,1,.36,1) both};
 
 @media(max-width:1100px){.navbar{width:78%}}
-@media(max-width:900px){.nav-links,.nav-btn-cta{display:none}.ham{display:flex}.nav-wrap{padding:12px 20px;display:block}.navbar{width:100%;max-width:100%;min-width:unset;padding:10px 20px;border-radius:18px}.hero-inner{grid-template-columns:1fr;gap:32px}.hero-stats{flex-wrap:wrap;gap:16px}.hst{flex:1 1 calc(50% - 16px);padding-right:0;border-right:none!important}}
-@media(max-width:768px){.hero-h1{font-size:30px}.exp-track{flex-direction:column!important;height:auto!important;gap:8px}.exp-card{flex:none!important;width:100%!important;height:130px;border-radius:14px;transition:height .5s cubic-bezier(.22,1,.36,1)!important}.exp-card.active{height:260px!important}.footer-main{grid-template-columns:1fr}.hex-row.offset{padding-left:72px}.hex-cell{width:118px;height:104px;margin:0 3px}.hex-panel-grid{grid-template-columns:1fr}.hex-panel-right{border-top:1px solid rgba(255,255,255,.07);flex-direction:row;justify-content:center;gap:24px;padding:20px 24px}.cov-card{width:250px;height:370px;margin-left:-125px;margin-top:-185px}.carousel-stage{height:400px}.cov-card.pos-1{transform:translateX(170px) translateZ(-180px) rotateY(-26deg) scale(0.78)}.cov-card.pos--1{transform:translateX(-170px) translateZ(-180px) rotateY(26deg) scale(0.78)}.stats-strip{flex-wrap:wrap;gap:24px}.stat-item{min-width:40%}body{cursor:auto}.cursor-dot,.cursor-ring{display:none}}
+@media(max-width:900px){.nav-links,.nav-btn-cta{display:none}.ham{display:flex}.nav-wrap{padding:12px 20px;display:block}#home{padding-top:104px;align-items:stretch}.hero-inner{height:auto;min-height:calc(100svh - 164px)}.hero-left{display:flex;flex-direction:column;flex:1}.hero-actions{margin-top:auto}.navbar{width:100%;max-width:100%;min-width:unset;padding:6px 14px;border-radius:100px}#home{background-position:center bottom;background-size:cover;background-image:linear-gradient(180deg,rgba(10,10,24,0.86) 0%,rgba(10,10,24,0.72) 45%,rgba(10,10,24,0.30) 100%),url('/business-hero-mobile.png');background-repeat:no-repeat}}
+@media(max-width:768px){.hero-h1{font-size:30px}.trust-logos{grid-template-columns:repeat(6,1fr);gap:4px}.trust-logo{padding:6px 4px;font-size:9px}.hero-actions{flex-wrap:nowrap;gap:10px}.hero-actions .book-btn{width:auto;flex:1;min-width:0;justify-content:center}.hero-actions .ghost-btn{flex:1;min-width:0;padding:0 14px;justify-content:center;white-space:nowrap}.exp-track{flex-direction:column!important;height:auto!important;gap:8px}.exp-card{flex:none!important;width:100%!important;height:130px;border-radius:14px;transition:height .5s cubic-bezier(.22,1,.36,1)!important}.exp-card.active{height:260px!important}.footer-main{grid-template-columns:1fr}.hex-row.offset{padding-left:72px}.hex-cell{width:118px;height:104px;margin:0 3px}.hex-panel-grid{grid-template-columns:1fr}.hex-panel-right{border-top:1px solid rgba(255,255,255,.07);flex-direction:row;justify-content:center;gap:24px;padding:20px 24px}.cov-info .cov-bullets{gap:4px 14px}.cov-info .cov-bullets li{font-size:11.5px}.stats-strip{flex-wrap:wrap;gap:24px}.stat-item{min-width:40%}body{cursor:auto}.cursor-dot,.cursor-ring{display:none}}
 `;
 
 
 /* ─── SUB-COMPONENTS ────────────────────────────────── */
-const Arr = ({ size = 20 }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5"
-    strokeLinecap="round" strokeLinejoin="round" style={{ width: size, height: size }}>
-    <line x1="5" y1="12" x2="19" y2="12" />
-    <polyline points="12 5 19 12 12 19" />
-  </svg>
-);
 
 function BookBtn({ href, label }) {
   return (
@@ -430,57 +392,6 @@ function BookBtn({ href, label }) {
       </span>
       <span className="bl">{label}</span>
     </a>
-  );
-}
-
-/* ─── YSTACK ────────────────────────────────────────── */
-function YStack() {
-  const [current, setCurrent] = useState(0);
-  const timerRef = useRef(null);
-  const total = HERO_CARDS.length;
-
-  const rotate = useCallback((dir = 1) => {
-    setCurrent(p => (p + dir + total) % total);
-  }, [total]);
-
-  useEffect(() => {
-    timerRef.current = setInterval(() => rotate(1), 3200);
-    return () => clearInterval(timerRef.current);
-  }, [rotate]);
-
-  const getPos = (i) => {
-    const d = (i - current + total) % total;
-    if (d === 0) return "yp0";
-    if (d === 1) return "yp1";
-    if (d === total - 1) return "yp-1";
-    if (d === 2) return "yp2";
-    return "yp-2";
-  };
-
-  return (
-    <div className="hero-right">
-      <div className="ystack-stage">
-        {HERO_CARDS.map((c, i) => (
-          <div key={c.label} className={`ycard ${getPos(i)}`}
-            style={{ background: `linear-gradient(135deg,${c.color}22,${c.color}08)`, borderColor: `${c.color}30` }}>
-            <div style={{ height: "60%", background: `linear-gradient(135deg,${c.color}33,rgba(10,5,20,0.9))`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 56 }}>
-              {c.emoji}
-            </div>
-            <div className="ycard-body">
-              <span className="ycard-tag" style={{ background: `${c.color}22`, border: `1px solid ${c.color}44`, color: c.color }}>{c.label}</span>
-              <div className="ycard-sub">{c.sub}</div>
-              <CountUp as="div" className="ycard-stat" value={c.stat} />
-              <div style={{ fontFamily: "var(--fb)", fontSize: 10, color: "var(--muted)" }}>{c.statLabel}</div>
-            </div>
-          </div>
-        ))}
-        <div className="ystack-dots">
-          {HERO_CARDS.map((_, i) => (
-            <button key={i} className={`ydot ${i === current ? "active" : ""}`} onClick={() => setCurrent(i)} style={{ border: "none", background: "none", cursor: "none", padding: 0 }} />
-          ))}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -567,29 +478,6 @@ function HexCapabilities() {
 /* ─── BRAND CAROUSEL ────────────────────────────────── */
 function BrandCarousel() {
   const [center, setCenter] = useState(0);
-  const total = BRANDS.length;
-  const timerRef = useRef(null);
-
-  const go = useCallback((dir) => {
-    setCenter(p => (p + dir + total) % total);
-  }, [total]);
-
-  useEffect(() => {
-    timerRef.current = setInterval(() => go(1), 4000);
-    return () => clearInterval(timerRef.current);
-  }, [go]);
-
-  const getClass = (i) => {
-    const d = i - center;
-    const wrapped = ((d % total) + total) % total;
-    const norm = wrapped > total / 2 ? wrapped - total : wrapped;
-    if (norm === 0) return "pos-0";
-    if (norm === 1) return "pos-1";
-    if (norm === -1) return "pos--1";
-    if (norm === 2) return "pos-2";
-    if (norm === -2) return "pos--2";
-    return "pos-hidden";
-  };
 
   return (
     <div className="carousel-section">
@@ -597,54 +485,44 @@ function BrandCarousel() {
         <h3>Built for <span>Every Industry</span></h3>
         <p>From FMCG to EdTech — Promogames powers engagement across every category.</p>
       </div>
-      <div className="carousel-stage">
-        {BRANDS.map((b, i) => (
-          <div key={b.id} className={`cov-card ${getClass(i)}`}
-            onClick={() => setCenter(i)}>
-            <div className="cov-top">
-              <div className="cov-glow" style={{ background: b.color }} />
-              <div className="cov-body">
-                <span className="cov-tag" style={{ background: `${b.color}22`, border: `1px solid ${b.color}44`, color: b.color }}>
-                  {b.tag}
-                </span>
-                <div className="cov-name">{b.name}</div>
-                <div className="cov-headline">{b.headline}</div>
-                <ul className="cov-bullets">
-                  {b.bullets.map(bullet => (
-                    <li key={bullet}>
-                      <span className="cov-check" style={{ background: b.color }}>✓</span>
-                      {bullet}
-                    </li>
-                  ))}
-                </ul>
-                <a href="#contact" className="cov-btn">Learn More <Arr size={14} /></a>
-              </div>
-              <div className="cov-img">
-                <img src={b.img} alt={b.name} loading="lazy" />
-              </div>
+      <CoverflowCarousel
+        slides={BRANDS.map(b => ({
+          src: b.img,
+          alt: b.name,
+          content: (
+            <div className="cov-info" key={b.id}>
+              <span className="cov-tag" style={{ background: `${b.color}22`, border: `1px solid ${b.color}44`, color: b.color }}>
+                {b.tag}
+              </span>
+              <div className="cov-name">{b.name}</div>
+              <div className="cov-headline">{b.headline}</div>
+              <ul className="cov-bullets">
+                {b.bullets.map(bullet => (
+                  <li key={bullet}>
+                    <span className="cov-check" style={{ background: b.color }}>✓</span>
+                    {bullet}
+                  </li>
+                ))}
+              </ul>
+              <a href="#contact" className="cov-btn">Learn More <Arr size={14} /></a>
             </div>
-          </div>
-        ))}
-      </div>
-      <div className="carousel-controls">
-        <button className="carousel-arrow" onClick={() => go(-1)}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: 18, height: 18 }}>
-            <polyline points="15 18 9 12 15 6" />
-          </svg>
-        </button>
-        <div className="carousel-dots">
-          {BRANDS.map((_, i) => (
-            <button key={i} className={`cdot ${i === center ? "active" : ""}`}
-              onClick={() => setCenter(i)}
-              style={{ border: "none", padding: 0, cursor: "none" }} />
-          ))}
-        </div>
-        <button className="carousel-arrow" onClick={() => go(1)}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: 18, height: 18 }}>
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </button>
-      </div>
+          ),
+        }))}
+        showCaption
+        showPagination
+        showNavigation
+        autoPlayMs={4000}
+        onSelectChange={setCenter}
+        label="Industries we serve"
+        cardWidth="clamp(240px, 27vw, 320px)"
+        rotate={40}
+        depth={0.55}
+        falloff={0.55}
+        fade={0.18}
+        gap={0.08}
+        className="carousel-cf"
+        cardClassName="cov-card-frame"
+      />
     </div>
   );
 }
@@ -828,7 +706,6 @@ export default function Business() {
       <section id="home">
         <div className="hero-inner">
           <div className="hero-left">
-            <div className="hero-kicker">🎮 Brand Marketing Gamified</div>
             <h1 className="hero-h1">
               Brand<br />
               MARKETING<br />
@@ -841,14 +718,6 @@ export default function Business() {
               <BookBtn href="#contact" label="Get a Trial Game" />
               <a href="#games" className="ghost-btn">Explore Games</a>
             </div>
-            <div className="hero-stats">
-              {STATS.map(({ val, label }) => (
-                <div className="hst" key={label}>
-                  <CountUp as="span" className="hst-n" value={val} />
-                  <span className="hst-l">{label}</span>
-                </div>
-              ))}
-            </div>
             <div className="hero-trust">
               <div className="trust-label">Trusted by brands across industries</div>
               <div className="trust-logos">
@@ -858,7 +727,6 @@ export default function Business() {
               </div>
             </div>
           </div>
-          <YStack />
         </div>
       </section>
 

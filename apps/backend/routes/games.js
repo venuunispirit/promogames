@@ -1057,11 +1057,11 @@ router.put('/:id/status', requireAdmin, async (req, res) => {
       // 4. Points transactions awarded during testing
       if (startedAt) {
         await db.query(
-          'DELETE FROM pc_transactions WHERE game_id = ? AND created_at >= ?',
+          'DELETE FROM wallet_transactions WHERE game_id = ? AND created_at >= ?',
           [req.params.id, startedAt]
         );
       } else {
-        await db.query('DELETE FROM pc_transactions WHERE game_id = ?', [req.params.id]);
+        await db.query('DELETE FROM wallet_transactions WHERE game_id = ?', [req.params.id]);
       }
       // 5. Business redemptions created during testing
       if (startedAt) {

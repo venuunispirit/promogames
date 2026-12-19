@@ -458,9 +458,9 @@ router.post('/accept-redemption', boAuth, async (req, res) => {
     // ── Deduct 50 PC from registered player on successful redemption ──
     if (redemption.is_player && redemption.promo_player_id) {
       try {
-        await db.query('UPDATE promo_players SET pc_balance = pc_balance - 50 WHERE id = ?', [redemption.promo_player_id]);
+        await db.query('UPDATE players SET pc_balance = pc_balance - 50 WHERE id = ?', [redemption.promo_player_id]);
         await db.query(
-          'INSERT INTO pc_transactions (player_id, type, points, game_id, note) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO wallet_transactions (player_id, type, points, game_id, note) VALUES (?, ?, ?, ?, ?)',
           [redemption.promo_player_id, 'spend', -50, redemption.game_id, `Redemption at location`]
         );
         console.log(`✅ Deducted 50 PC from player ${redemption.promo_player_id} for redemption`);
@@ -542,9 +542,9 @@ router.post('/accept-with-code', boAuth, async (req, res) => {
     // ── Deduct 50 PC from registered player on successful redemption ──
     if (redemption.is_player && redemption.promo_player_id) {
       try {
-        await db.query('UPDATE promo_players SET pc_balance = pc_balance - 50 WHERE id = ?', [redemption.promo_player_id]);
+        await db.query('UPDATE players SET pc_balance = pc_balance - 50 WHERE id = ?', [redemption.promo_player_id]);
         await db.query(
-          'INSERT INTO pc_transactions (player_id, type, points, game_id, note) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO wallet_transactions (player_id, type, points, game_id, note) VALUES (?, ?, ?, ?, ?)',
           [redemption.promo_player_id, 'spend', -50, redemption.game_id, `Redemption at location`]
         );
       } catch (e) { console.error('PC deduction error:', e.message); }

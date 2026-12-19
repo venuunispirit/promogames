@@ -502,61 +502,74 @@ CREATE TABLE IF NOT EXISTS `canvas_layout` (
   CONSTRAINT `fk_canvas_layout_client_id` FOREIGN KEY (`client_id`) REFERENCES `clients` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Spot Registration :: spotreg_stations
+-- Spot Registration :: application-compatible schema
+
 CREATE TABLE IF NOT EXISTS `spotreg_stations` (
   `id` INT UNSIGNED AUTO_INCREMENT NOT NULL,
-  `game_id` INT UNSIGNED DEFAULT NULL,
-  `station_name` VARCHAR(255) DEFAULT NULL,
-  `station_code` VARCHAR(64) DEFAULT NULL,
-  `position` INT DEFAULT NULL,
-  `icon` VARCHAR(50) DEFAULT NULL,
+  `game_id` INT UNSIGNED NOT NULL,
+  `station_name` VARCHAR(255) NOT NULL,
+  `station_code` VARCHAR(40) DEFAULT NULL,
+  `station_order` INT DEFAULT 0,
+  `icon` VARCHAR(16) DEFAULT NULL,
   `heading_1` VARCHAR(500) DEFAULT NULL,
   `description_text` TEXT DEFAULT NULL,
   `image_url` VARCHAR(500) DEFAULT NULL,
-  `is_active` TINYINT(1) DEFAULT 0,
+  `is_active` TINYINT(1) DEFAULT 1,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_spotreg_stations_station_code` (`station_code`),
-  CONSTRAINT `fk_spotreg_stations_game_id` FOREIGN KEY (`game_id`) REFERENCES `games` (`id`)
+  UNIQUE KEY `station_code` (`station_code`),
+  KEY `game_id` (`game_id`),
+  CONSTRAINT `fk_spotreg_stations_game_id`
+    FOREIGN KEY (`game_id`) REFERENCES `games` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Spot Registration :: spotreg_station_fields
 CREATE TABLE IF NOT EXISTS `spotreg_station_fields` (
   `id` INT UNSIGNED AUTO_INCREMENT NOT NULL,
-  `station_id` INT UNSIGNED DEFAULT NULL,
+  `station_id` INT UNSIGNED NOT NULL,
   `field_label` VARCHAR(255) DEFAULT NULL,
-  `field_type` VARCHAR(50) DEFAULT NULL,
+  `field_type` VARCHAR(50) DEFAULT 'text',
   `field_options` JSON DEFAULT NULL,
   `is_required` TINYINT(1) DEFAULT 0,
-  `position` INT DEFAULT NULL,
+  `field_order` INT DEFAULT 0,
   PRIMARY KEY (`id`),
-  CONSTRAINT `fk_spotreg_station_fields_station_id` FOREIGN KEY (`station_id`) REFERENCES `spotreg_stations` (`id`)
+  KEY `station_id` (`station_id`),
+  CONSTRAINT `fk_spotreg_station_fields_station_id`
+    FOREIGN KEY (`station_id`) REFERENCES `spotreg_stations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Spot Registration :: spotreg_progress
 CREATE TABLE IF NOT EXISTS `spotreg_progress` (
   `id` INT UNSIGNED AUTO_INCREMENT NOT NULL,
-  `session_id` BIGINT UNSIGNED DEFAULT NULL,
-  `station_id` INT UNSIGNED DEFAULT NULL,
-  `scanned_at` TIMESTAMP DEFAULT NULL,
-  `completed_at` TIMESTAMP DEFAULT NULL,
+  `session_id` BIGINT UNSIGNED NOT NULL,
+  `station_id` INT UNSIGNED NOT NULL,
+  `scanned_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `completed_at` TIMESTAMP NULL DEFAULT NULL,
   `answers` JSON DEFAULT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_spotreg_progress_station_id` (`station_id`),
-  CONSTRAINT `fk_spotreg_progress_session_id` FOREIGN KEY (`session_id`) REFERENCES `player_sessions` (`id`),
-  CONSTRAINT `fk_spotreg_progress_station_id` FOREIGN KEY (`station_id`) REFERENCES `spotreg_stations` (`id`)
+  UNIQUE KEY `session_station` (`session_id`, `station_id`),
+  KEY `station_id` (`station_id`),
+  CONSTRAINT `fk_spotreg_progress_session_id`
+    FOREIGN KEY (`session_id`) REFERENCES `player_sessions` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_spotreg_progress_station_id`
+    FOREIGN KEY (`station_id`) REFERENCES `spotreg_stations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Spot Registration :: spotreg_bmi
 CREATE TABLE IF NOT EXISTS `spotreg_bmi` (
   `id` INT UNSIGNED AUTO_INCREMENT NOT NULL,
   `session_id` BIGINT UNSIGNED DEFAULT NULL,
-  `height_cm` DECIMAL(5,1) DEFAULT NULL,
-  `weight_kg` DECIMAL(5,1) DEFAULT NULL,
-  `bmi` DECIMAL(4,1) DEFAULT NULL,
+  `bmi_value` DECIMAL(5,2) DEFAULT NULL,
   `bmi_category` VARCHAR(100) DEFAULT NULL,
-  `created_at` TIMESTAMP DEFAULT NULL,
+  `bmi_percentile` DECIMAL(5,2) DEFAULT NULL,
+  `height_cm` DECIMAL(6,2) DEFAULT NULL,
+  `weight_kg` DECIMAL(6,2) DEFAULT NULL,
+  `age_years` DECIMAL(4,1) DEFAULT NULL,
+  `gender` VARCHAR(20) DEFAULT NULL,
+  `is_adult` TINYINT(1) DEFAULT 1,
+  `source` JSON DEFAULT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  CONSTRAINT `fk_spotreg_bmi_session_id` FOREIGN KEY (`session_id`) REFERENCES `player_sessions` (`id`)
+  UNIQUE KEY `session_id` (`session_id`),
+  CONSTRAINT `fk_spotreg_bmi_session_id`
+    FOREIGN KEY (`session_id`) REFERENCES `player_sessions` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

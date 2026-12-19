@@ -44,7 +44,7 @@ async function runMonthlyPCReset() {
 
     // Get all players with balance > 0
     const [players] = await db.query(
-      'SELECT id, pc_balance FROM promo_players WHERE pc_balance > 0'
+      'SELECT id, pc_balance FROM players WHERE pc_balance > 0'
     );
 
     if (players.length === 0) {
@@ -61,11 +61,11 @@ async function runMonthlyPCReset() {
 
       for (const p of players) {
         await connection.query(
-          'INSERT INTO pc_transactions (player_id, type, points, note) VALUES (?, "reset", ?, ?)',
+          'INSERT INTO wallet_transactions (player_id, type, points, note) VALUES (?, "reset", ?, ?)',
           [p.id, -p.pc_balance, `Monthly reset — ${p.pc_balance} PC expired`]
         );
         await connection.query(
-          'UPDATE promo_players SET pc_balance = 0 WHERE id = ?',
+          'UPDATE players SET pc_balance = 0 WHERE id = ?',
           [p.id]
         );
       }

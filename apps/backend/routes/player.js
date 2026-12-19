@@ -7,6 +7,32 @@ const { sendError } = require('../lib/apiError');
 const { awardGameCompletionReward } = require('../lib/promocoins');
 const jwt = require('jsonwebtoken');
 
+// Read settings from the optimized schema while preserving the legacy
+// helper's array return shape. Source-specific settings take precedence over
+// the flattened compatibility keys in type_config.
+async function fetchLegacySettingsCompat(db, legacyTable, gameId) {
+  const [rows] = await db.query(
+    'SELECT * FROM game_settings WHERE game_id = ? LIMIT 1',
+    [gameId]
+  );
+  if (!rows.length) return [];
+
+  const row = { ...rows[0] };
+  let config = row.type_config || {};
+  if (typeof config === 'string') {
+    try { config = JSON.parse(config || '{}'); } catch { config = {}; }
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) config = {};
+
+  const byTable = config.__by_table && typeof config.__by_table === 'object'
+    ? config.__by_table : {};
+  const sourceConfig = byTable[legacyTable] && typeof byTable[legacyTable] === 'object'
+    ? byTable[legacyTable] : {};
+
+  delete row.type_config;
+  return [{ ...row, ...config, ...sourceConfig }];
+}
+
 // ── Player engagement helpers ────────────────────────────────────────────────
 // Resolve the promo player from an optional Authorization: Bearer <playerToken>.
 // Returns null for guests / invalid tokens — never throws.
@@ -120,7 +146,7 @@ function sanitizeGamePayload(game) {
 
 // Award Promo Coins for a completed session once — handled by the central
 // transactional service (lib/promocoins.js) which enforces idempotency via a
-// row lock + the pc_transactions(session_id, type) unique index.
+// row lock + the wallet_transactions(session_id, type) unique index.
 
 // GET /api/play/game-data/:gameId — full game payload for the Flutter app
 // MUST be before /:gameName/:companyName catch-all
@@ -1339,7 +1365,7 @@ router.post('/session/start', async (req, res) => {
     if (utm_source && utm_source.startsWith('@')) {
       const username = utm_source.slice(1).trim();
       if (username) {
-        const [refRows] = await db.query('SELECT id FROM promo_players WHERE username = ? LIMIT 1', [username]);
+        const [refRows] = await db.query('SELECT id FROM players WHERE username = ? LIMIT 1', [username]);
         if (refRows.length > 0) referredBy = refRows[0].id;
       }
     }
@@ -1963,16 +1989,16 @@ router.post('/session/complete', async (req, res) => {
     // ── Referral bonus: award 5 PC to referrer if this session was referred ──
     if (session.referred_by) {
       const [alreadyBonus] = await db.query(
-        'SELECT id FROM pc_transactions WHERE player_id = ? AND type = ? AND game_id = ? AND session_id = ? LIMIT 1',
+        'SELECT id FROM wallet_transactions WHERE player_id = ? AND type = ? AND game_id = ? AND session_id = ? LIMIT 1',
         [session.referred_by, 'referral_bonus', session.game_id, session.id]
       );
       if (alreadyBonus.length === 0) {
         await db.query(
-          'UPDATE promo_players SET pc_balance = pc_balance + 5 WHERE id = ?',
+          'UPDATE players SET pc_balance = pc_balance + 5 WHERE id = ?',
           [session.referred_by]
         );
         await db.query(
-          'INSERT INTO pc_transactions (player_id, type, points, game_id, session_id, note) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO wallet_transactions (player_id, type, points, game_id, session_id, note) VALUES (?, ?, ?, ?, ?, ?)',
           [session.referred_by, 'referral_bonus', 5, session.game_id, session.id, 'Referral bonus']
         );
       }

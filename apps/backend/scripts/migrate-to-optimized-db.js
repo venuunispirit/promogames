@@ -188,32 +188,23 @@ async function main() {
     console.log(`clients ${DRY?'would migrate':'migrated'} (${n}/${rows.length})`);
   }
 
-  // 4) Migrate users <- users/internal_team/business_developers (best-effort)
-  if (!DRY) await ensureCols(conn, 'users', [
-    ['phone','VARCHAR(20) NULL'], ['role',"VARCHAR(50) NULL"], ['permissions','JSON NULL'], ['is_active','TINYINT(1) DEFAULT 1'], ['password_hash','VARCHAR(255) NULL'], ['updated_at','TIMESTAMP NULL'], ['created_at','TIMESTAMP NULL']
-  ]);
-  const userSources = [
-    { table:'users', role:null },
-    { table:'internal_team', role:'team' },
-    { table:'business_developers', role:'business_developer' },
-  ];
-  for (const src of userSources) {
-    if (!(await tableExists(conn, src.table))) continue;
-    const [rows] = await conn.query(`SELECT * FROM \`${src.table}\``);
-    const n = DRY ? rows.length : await insertRows(conn, 'users', rows, (r) => ({
-      id: r.id,
-      name: r.name || r.full_name || r.username || r.email || 'User',
-      email: r.email || ('migrated-' + src.table + '-' + r.id + '@local.invalid'),
-      phone: r.phone || null,
-      password_hash: r.password || r.password_hash || null,
-      role: r.role || src.role || 'admin',
-      permissions: r.permissions ? (typeof r.permissions === 'string' ? r.permissions : JSON.stringify(r.permissions)) : null,
-      is_active: (r.is_active === 0 || r.active === 0) ? 0 : 1,
-      created_at: r.created_at || null,
-      updated_at: r.updated_at || null,
-    }), { updateCols: ['name','role','password_hash','phone','is_active','updated_at'] });
-    console.log('users ' + (DRY ? 'would migrate' : 'migrated') + ' from ' + src.table + ' (' + n + '/' + rows.length + ')');
+  // 4) Preserve legacy users and synchronize password hashes.
+  // Authentication still reads users.password. Do not merge other login tables here.
+  if (!DRY) {
+    await ensureCols(conn, 'users', [
+      ['phone','VARCHAR(20) NULL'],
+      ['permissions','JSON NULL'],
+      ['is_active','TINYINT(1) DEFAULT 1'],
+      ['password_hash','VARCHAR(255) NULL'],
+      ['updated_at','TIMESTAMP NULL'],
+      ['created_at','TIMESTAMP NULL']
+    ]);
+    await conn.query(
+      'UPDATE users SET password_hash = password WHERE password_hash IS NULL AND password IS NOT NULL'
+    );
   }
+  const [existingUsers] = await conn.query('SELECT COUNT(*) AS n FROM users');
+  console.log('users preserved (existing accounts: ' + existingUsers[0].n + ')');
 
   // 5) Migrate games
   if (await tableExists(conn,'games')) {
@@ -254,53 +245,88 @@ async function main() {
     console.log(`games ${DRY?'would migrate':'migrated'} (${n}/${games.length})`);
   }
 
-  // 6) Migrate per-game *_settings -> game_settings (common + type_config JSON)
+  // 6) Merge all per-game *_settings into the single game_settings row.
+  // Keep a complete per-source copy under type_config.__by_table, while also
+  // exposing non-conflicting keys at the top level for existing consumers.
   if (!DRY) await ensureCols(conn,'game_settings', [['primary_color','VARCHAR(20) NULL'],['bg_color','VARCHAR(20) NULL'],['font_family','VARCHAR(100) NULL'],['bg_image_url','VARCHAR(500) NULL'],['logo_url','VARCHAR(500) NULL'],['thankyou_bg_image_url','VARCHAR(500) NULL'],['heading_1','VARCHAR(500) NULL'],['heading_2','VARCHAR(500) NULL'],['heading_3','VARCHAR(500) NULL'],['description_text','TEXT NULL'],['intro_text','TEXT NULL'],['outro_text','TEXT NULL'],['thankyou_subtitle','TEXT NULL'],['meta_description','TEXT NULL'],['terms_enabled','TINYINT(1) DEFAULT 0'],['terms_text','TEXT NULL'],['terms_url','VARCHAR(500) NULL'],['redirect_url','VARCHAR(500) NULL'],['redirect_delay','SMALLINT NULL'],['redirect_open_new_tab','TINYINT(1) DEFAULT 0'],['show_timer','TINYINT(1) DEFAULT 0'],['time_limit_seconds','INT NULL'],['difficulty','VARCHAR(20) NULL'],['text_colors','JSON NULL'],['buttons','JSON NULL'],['sounds','JSON NULL'],['type_config','JSON NULL'],['created_at','TIMESTAMP NULL'],['updated_at','TIMESTAMP NULL']]);
+
   const [settingTables] = await conn.query(
-    "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE '%\\\\_settings'"
+    "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND RIGHT(table_name, 9) = '_settings' ORDER BY table_name"
   );
   const commonCols = new Set(['game_id','primary_color','bg_color','font_family','bg_image_url','logo_url','thankyou_bg_image_url','heading_1','heading_2','heading_3','description_text','intro_text','outro_text','thankyou_subtitle','meta_description','terms_enabled','terms_text','terms_url','redirect_url','redirect_delay','redirect_open_new_tab','show_timer','time_limit_seconds','difficulty','text_colors','buttons','sounds','type_config','created_at','updated_at','id']);
+  const commonFields = ['primary_color','bg_color','font_family','bg_image_url','logo_url','thankyou_bg_image_url','heading_1','heading_2','heading_3','description_text','intro_text','outro_text','thankyou_subtitle','meta_description','terms_enabled','terms_text','terms_url','redirect_url','redirect_delay','redirect_open_new_tab','show_timer','time_limit_seconds','difficulty','text_colors','buttons','sounds'];
   let settingsCount = 0;
+
   for (const t of settingTables) {
     const table = t.TABLE_NAME || t.table_name;
-    if (table === 'game_settings') continue;
-    if (!(await tableExists(conn, table))) continue;
+    if (table === 'game_settings' || !(await tableExists(conn, table))) continue;
     const sc = await cols(conn, table);
     if (!sc.has('game_id')) continue;
-    const [rows] = await conn.query(`SELECT * FROM \`${table}\``);
+    const orderBy = sc.has('id') ? ' ORDER BY id' : '';
+    const [rows] = await conn.query(`SELECT * FROM \`${table}\`${orderBy}`);
     for (const r of rows) {
+      if (!r.game_id) continue;
       const base = {};
-      for (const c of commonCols) { if (c !== 'id' && c !== 'type_config' && r[c] !== undefined) base[c] = r[c]; }
-      const typeConfig = {};
-      for (const [k,v] of Object.entries(r)) {
-        if (commonCols.has(k)) continue;
-        typeConfig[k] = v;
+      for (const c of commonFields) {
+        if (sc.has(c) && r[c] !== undefined && r[c] !== null && r[c] !== '') base[c] = r[c];
       }
-      base.type_config = JSON.stringify(typeConfig);
-      // ensure row exists
-      const fields = ['game_id','primary_color','bg_color','font_family','bg_image_url','logo_url','thankyou_bg_image_url','heading_1','heading_2','heading_3','description_text','intro_text','outro_text','thankyou_subtitle','meta_description','terms_enabled','terms_text','terms_url','redirect_url','redirect_delay','redirect_open_new_tab','show_timer','time_limit_seconds','difficulty','text_colors','buttons','sounds','type_config'];
-      const vals = fields.map(f => base[f] !== undefined ? base[f] : null);
-      if (!base.game_id) continue;
+      const sourceConfig = {};
+      for (const [k, v] of Object.entries(r)) {
+        if (!commonCols.has(k)) sourceConfig[k] = v;
+      }
+
       if (!DRY) {
         try {
-          const have = await cols(conn, 'game_settings');
-          const entries = fields.map((f,i)=>[f, vals[i]]).filter(([f,v]) => have.has(f) && v !== undefined);
-          if (entries.length) {
-            const ks = entries.map(([f])=>`\`${f}\``).join(',');
-            const qs = entries.map(()=>'?').join(',');
-            const vs = entries.map(([,v])=>v);
-            const upd = ['type_config','primary_color','bg_color','bg_image_url','logo_url'].filter(c=>have.has(c)).map(c=>`\`${c}\`=VALUES(\`${c}\`)`).join(', ');
-            await conn.query(`INSERT INTO game_settings (${ks}) VALUES (${qs}) ON DUPLICATE KEY UPDATE ${upd}`, vs);
+          // Ensure exactly one target row per game_id.
+          await conn.query('INSERT IGNORE INTO game_settings (game_id) VALUES (?)', [r.game_id]);
+
+          const [existingRows] = await conn.query(
+            'SELECT type_config FROM game_settings WHERE game_id = ? LIMIT 1',
+            [r.game_id]
+          );
+          let config = existingRows[0]?.type_config || {};
+          if (typeof config === 'string') {
+            try { config = JSON.parse(config || '{}'); } catch { config = {}; }
           }
+          if (!config || typeof config !== 'object' || Array.isArray(config)) config = {};
+
+          const byTable = config.__by_table && typeof config.__by_table === 'object'
+            ? config.__by_table : {};
+          byTable[table] = { ...(byTable[table] || {}), ...sourceConfig };
+          config.__by_table = byTable;
+
+          // Keep legacy flat keys available; table-specific copies above prevent
+          // loss when two source tables use the same setting name.
+          for (const [key, value] of Object.entries(sourceConfig)) {
+            if (!Object.prototype.hasOwnProperty.call(config, key)) config[key] = value;
+          }
+
+          await conn.query(
+            'UPDATE game_settings SET type_config = ? WHERE game_id = ?',
+            [JSON.stringify(config), r.game_id]
+          );
+
+          // Only non-empty source values update common columns. Later tables
+          // are processed in stable alphabetical order.
+          const updates = Object.entries(base);
+          if (updates.length) {
+            const setSql = updates.map(([key]) => `\`${key}\` = ?`).join(', ');
+            await conn.query(
+              `UPDATE game_settings SET ${setSql} WHERE game_id = ?`,
+              [...updates.map(([, value]) => normVal(value)), r.game_id]
+            );
+          }
+          settingsCount++;
         } catch (e) {
-          console.warn(`  ! game_settings game_id=${base.game_id}: ${e.message}`);
+          console.warn(`  ! game_settings ${table} game_id=${r.game_id}: ${e.message}`);
         }
+      } else {
+        settingsCount++;
       }
-      settingsCount++;
     }
     console.log(`  - ${table}: ${rows.length}`);
   }
-  console.log(`✅ settings migrated (${settingsCount} rows from ${settingTables.length} tables)`);
+  console.log(`✅ settings migrated (${settingsCount} source rows from ${settingTables.length} tables; merged by game_id)`);
 
   // 7) Migrate questions/options (mostly same)
   if (await tableExists(conn,'questions')) {
@@ -459,19 +485,73 @@ async function main() {
     console.log(`pc_transactions -> wallet_transactions (${n}/${rows.length})`);
   }
 
-  // 9f) otp_tokens/trusted_devices -> auth_tokens
-  if (!DRY) await ensureCols(conn,'auth_tokens', [['kind','VARCHAR(30) NULL'],['subject','VARCHAR(150) NULL'],['token','VARCHAR(255) NULL'],['meta','JSON NULL'],['expires_at','DATETIME NULL'],['used','TINYINT(1) DEFAULT 0'],['created_at','TIMESTAMP NULL']]);
-  for (const src of ['otp_tokens','trusted_devices']) {
-    if (!(await tableExists(conn,src))) continue;
-    const [rows] = await conn.query(`SELECT * FROM \`${src}\``);
-    const n = DRY ? rows.length : await insertRows(conn,'auth_tokens', rows, (r)=>({
-      kind: src==='otp_tokens'?'otp':'trusted_device',
+  // 9f) otp_tokens/trusted_devices -> auth_tokens (idempotent source identity)
+if (!DRY) {
+  await ensureCols(conn, 'auth_tokens', [
+    ['kind','VARCHAR(30) NULL'],
+    ['subject','VARCHAR(150) NULL'],
+    ['token','VARCHAR(255) NULL'],
+    ['meta','JSON NULL'],
+    ['expires_at','DATETIME NULL'],
+    ['used','TINYINT(1) DEFAULT 0'],
+    ['created_at','TIMESTAMP NULL'],
+    ['source_table','VARCHAR(64) NULL'],
+    ['source_id','BIGINT UNSIGNED NULL']
+  ]);
+
+  const [idx] = await conn.query(
+    "SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='auth_tokens' AND index_name='uq_auth_tokens_source' LIMIT 1"
+  );
+  if (!idx.length) {
+    await conn.query(
+      'ALTER TABLE auth_tokens ADD UNIQUE KEY uq_auth_tokens_source (source_table, source_id)'
+    );
+  }
+
+  // Assign the earliest existing migrated row to each original OTP row.
+  // Retain extra historical rows for verification; do not delete them here.
+  await conn.query(`
+    UPDATE auth_tokens a
+    JOIN (
+      SELECT MIN(id) AS keep_id,
+             CAST(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.id')) AS UNSIGNED) AS source_id
+      FROM auth_tokens
+      WHERE kind='otp'
+        AND source_table IS NULL
+        AND JSON_EXTRACT(meta, '$.id') IS NOT NULL
+      GROUP BY CAST(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.id')) AS UNSIGNED)
+    ) k ON k.keep_id = a.id
+    SET a.source_table='otp_tokens', a.source_id=k.source_id
+    WHERE a.source_table IS NULL
+  `);
+}
+
+for (const src of ['otp_tokens', 'trusted_devices']) {
+  if (!(await tableExists(conn, src))) continue;
+  const [rows] = await conn.query('SELECT * FROM `' + src + '`');
+
+  const n = DRY ? rows.length : await insertRows(
+    conn,
+    'auth_tokens',
+    rows,
+    (r) => ({
+      kind: src === 'otp_tokens' ? 'otp' : 'trusted_device',
       subject: r.email || r.promo_player_id || r.subject || null,
       token: r.otp_code || r.token || r.device_token || null,
-      meta: JSON.stringify(r), expires_at: r.expires_at || null, used: r.used?1:0, created_at: r.created_at || null
-    }), { ignore:true });
-    console.log(`${src} -> auth_tokens (${n}/${rows.length})`);
-  }
+      meta: JSON.stringify(r),
+      expires_at: r.expires_at || null,
+      used: r.used ? 1 : 0,
+      created_at: r.created_at || null,
+      source_table: src,
+      source_id: r.id
+    }),
+    {
+      updateCols: ['subject','token','meta','expires_at','used','created_at']
+    }
+  );
+
+  console.log(`${src} -> auth_tokens (${n}/${rows.length})`);
+}
 
   // 10) form_fields
   if (await tableExists(conn,'form_fields')) {

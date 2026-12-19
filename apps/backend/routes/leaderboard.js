@@ -33,7 +33,7 @@ async function getPlayerStatsMap(limit) {
   const [rows] = await db.query(
     `SELECT ps.promo_player_id, ps.score, ps.total_scoreable, ps.completed_at
      FROM player_sessions ps
-     JOIN (SELECT id FROM promo_players ORDER BY pc_balance DESC LIMIT ?) ranked
+     JOIN (SELECT id FROM players ORDER BY pc_balance DESC LIMIT ?) ranked
        ON ps.promo_player_id = ranked.id
      WHERE ps.completed = 1
      ORDER BY ps.promo_player_id, ps.completed_at ASC`,
@@ -68,7 +68,7 @@ async function buildLeaderboard(limit) {
         pp.avatar_id,
         pp.pc_balance as total_pc,
         pp.created_at
-     FROM promo_players pp
+     FROM players pp
      ORDER BY pp.pc_balance DESC
      LIMIT ?`,
     [limit]

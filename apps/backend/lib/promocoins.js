@@ -16,7 +16,7 @@
 // Idempotency is enforced three ways:
 //   1. player_sessions.pc_awarded flag (legacy guard)
 //   2. a "already earned" check inside the same transaction
-//   3. the DB unique index pc_transactions(session_id, type, level) — backstop
+//   3. the DB unique index wallet_transactions(session_id, type, level) — backstop
 //      that makes a concurrent double-award impossible even if both checks race.
 // The player's balance is read and credited under SELECT ... FOR UPDATE so two
 // simultaneous completions can never lose an increment.
@@ -79,11 +79,11 @@ async function awardGameCompletionReward(session) {
     }
 
     const [existingTxs] = await conn.query(
-      'SELECT points FROM pc_transactions WHERE session_id = ? AND type = ? LIMIT 1',
+      'SELECT points FROM wallet_transactions WHERE session_id = ? AND type = ? LIMIT 1',
       [sess.id, 'earn']
     );
     const [[playerRow]] = await conn.query(
-      'SELECT pc_balance FROM promo_players WHERE id = ? FOR UPDATE',
+      'SELECT pc_balance FROM players WHERE id = ? FOR UPDATE',
       [sess.promo_player_id]
     );
     const balance = playerRow ? playerRow.pc_balance : 0;
@@ -119,11 +119,11 @@ async function awardGameCompletionReward(session) {
     }
 
     const [insertRes] = await conn.query(
-      'INSERT INTO pc_transactions (player_id, type, points, game_id, session_id, game_type, level, note) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
-      [sess.promo_player_id, 'earn', amount, sess.game_id, sess.id, gameType, `Completed: ${game.name}`]
+      'INSERT INTO wallet_transactions (player_id, type, points, game_id, session_id, level, note) VALUES (?, ?, ?, ?, ?, 0, ?)',
+      [sess.promo_player_id, 'earn', amount, sess.game_id, sess.id, `Completed: ${game.name}`]
     );
     await conn.query(
-      'UPDATE promo_players SET pc_balance = pc_balance + ? WHERE id = ?',
+      'UPDATE players SET pc_balance = pc_balance + ? WHERE id = ?',
       [amount, sess.promo_player_id]
     );
     await conn.query('UPDATE player_sessions SET pc_awarded = 1 WHERE id = ?', [sess.id]);
@@ -148,7 +148,7 @@ async function awardGameCompletionReward(session) {
     if (err && (err.code === 'ER_DUP_ENTRY' || err.code === 'ER_DUP_ENTRY_WITH_KEY_NAME')) {
       try {
         const [[playerRow]] = await db.query(
-          'SELECT pc_balance FROM promo_players WHERE id = ?',
+          'SELECT pc_balance FROM players WHERE id = ?',
           [session.promo_player_id]
         );
         const balance = playerRow ? playerRow.pc_balance : null;
@@ -181,7 +181,7 @@ async function awardGameCompletionReward(session) {
  *
  * The session is marked pc_awarded here, so the final /play/session/complete
  * never pays a second time. The DB unique index
- * pc_transactions(session_id, type, level) backstops replays and races.
+ * wallet_transactions(session_id, type, level) backstops replays and races.
  * @returns {Promise<object>} same shape as awardGameCompletionReward.
  */
 async function awardLevelCompletionReward({ sessionToken, level }) {
@@ -211,11 +211,11 @@ async function awardLevelCompletionReward({ sessionToken, level }) {
 
     // This session has already earned (via a level or full completion) → done.
     const [existingTxs] = await conn.query(
-      'SELECT points FROM pc_transactions WHERE session_id = ? AND type = ? LIMIT 1',
+      'SELECT points FROM wallet_transactions WHERE session_id = ? AND type = ? LIMIT 1',
       [sess.id, 'earn']
     );
     const [[playerRow]] = await conn.query(
-      'SELECT pc_balance FROM promo_players WHERE id = ? FOR UPDATE',
+      'SELECT pc_balance FROM players WHERE id = ? FOR UPDATE',
       [sess.promo_player_id]
     );
     const balance = playerRow ? playerRow.pc_balance : 0;
@@ -252,11 +252,11 @@ async function awardLevelCompletionReward({ sessionToken, level }) {
     }
 
     const [insertRes] = await conn.query(
-      'INSERT INTO pc_transactions (player_id, type, points, game_id, session_id, game_type, level, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [sess.promo_player_id, 'earn', amount, sess.game_id, sess.id, gameType, lvl, `Level ${lvl} completed: ${game.name}`]
+      'INSERT INTO wallet_transactions (player_id, type, points, game_id, session_id, level, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [sess.promo_player_id, 'earn', amount, sess.game_id, sess.id, lvl, `Level ${lvl} completed: ${game.name}`]
     );
     await conn.query(
-      'UPDATE promo_players SET pc_balance = pc_balance + ? WHERE id = ?',
+      'UPDATE players SET pc_balance = pc_balance + ? WHERE id = ?',
       [amount, sess.promo_player_id]
     );
     // Mark rewarded so the final /play/session/complete won't pay again.

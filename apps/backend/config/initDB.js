@@ -33,6 +33,12 @@ async function safeQuery(conn, sql, label) {
 
 /* ================= MAIN ================= */
 
+async function isOptimizedSchema(conn) {
+  const [r] = await conn.query(
+    "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('players','wallet_transactions')");
+  return r[0].n === 2;
+}
+
 async function initDB() {
   const connection = await mysql.createConnection({
     host: env.DB_HOST,
@@ -2647,6 +2653,7 @@ await safeQuery(connection, `
    /* GAMES — add game_type column for branded/promogames distinction */
    await addColumn(connection, 'games', 'game_type', "VARCHAR(50) DEFAULT 'promogames'");
 
+   if (!(await isOptimizedSchema(connection))) { // legacy tables only
    /* PROMO_PLAYERS — ensure required columns exist */
    await addColumn(connection, 'promo_players', 'username', "VARCHAR(100) DEFAULT NULL");
    await addColumn(connection, 'promo_players', 'avatar_id', "VARCHAR(50) DEFAULT NULL");
@@ -2712,6 +2719,8 @@ await safeQuery(connection, `
      // log it loudly so it can be reconciled instead of silently skipping.
      console.error('❌ uniq_pc_earn_session_level unique index:', err.message);
    }
+
+   } // end legacy tables
 
    /* INTERNAL_TEAM — ensure password/phone/permissions columns exist */
    await addColumn(connection, 'internal_team', 'phone', 'VARCHAR(50) DEFAULT NULL');
@@ -2863,7 +2872,7 @@ await safeQuery(connection, `
 
   // promo_players.profile_complete — 0 for instant-OTP signups until they set
   // name + username (dashboards use it to nudge profile completion)
-  await addColumn(connection, 'promo_players', 'profile_complete', 'TINYINT(1) DEFAULT 0');
+  await addColumn(connection, (await isOptimizedSchema(connection)) ? 'players' : 'promo_players', 'profile_complete', 'TINYINT(1) DEFAULT 0');
 
   // Composite index powering every play-count subquery (arcade / hero / play-count)
   try {

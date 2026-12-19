@@ -402,7 +402,9 @@ chessRealtime.attach(server);
 
 // Run DB migrations on startup (idempotent — safe to run every time)
 const initDB = require('./config/initDB');
-initDB()
+const { runMigrations } = require('./config/dbMigrations');
+runMigrations()
+  .then(() => initDB())
   .then(() => {
     server.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);

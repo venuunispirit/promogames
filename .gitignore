@@ -12,3 +12,15 @@ node_modules/
 .anima/
 
 *.log
+
+# server-only files
+/backend/
+/frontend/dist/
+**/uploads/images/*
+**/uploads/sounds/*
+*.pre-*
+*.bak
+*.bak.*
+*.backup
+*.backup-*
+server-patch-backup-*/

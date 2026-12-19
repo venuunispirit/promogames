@@ -464,7 +464,7 @@ async function main() {
 
   // 9d) promo_players -> players (preserve IDs)
   if (!DRY) await ensureCols(conn,'players', [['username','VARCHAR(50) NULL'],['username_changed_at','DATETIME NULL'],['name','VARCHAR(100) NULL'],['email','VARCHAR(150) NULL'],['whatsapp','VARCHAR(20) NULL'],['dob','DATE NULL'],['city','VARCHAR(100) NULL'],['pincode','VARCHAR(10) NULL'],['avatar_id','VARCHAR(50) NULL'],['pc_balance','INT NULL'],['profile_complete','TINYINT(1) DEFAULT 0'],['created_at','TIMESTAMP NULL'],['updated_at','TIMESTAMP NULL']]);
-  if (await tableExists(conn,'promo_players')) {
+  if (!process.env.SKIP_PLAYERS_WALLET && await tableExists(conn,'promo_players')) {
     const [rows] = await conn.query('SELECT * FROM promo_players');
     const n = DRY ? rows.length : await insertRows(conn,'players', rows, (r)=>({
       id:r.id, username:r.username||null, username_changed_at:r.username_changed_at||null, name:r.name||null, email:r.email||null, whatsapp:r.whatsapp||r.phone||null,
@@ -476,7 +476,7 @@ async function main() {
 
   // 9e) pc_transactions -> wallet_transactions
   if (!DRY) await ensureCols(conn,'wallet_transactions', [['player_id','INT UNSIGNED NULL'],['type','VARCHAR(30) NULL'],['points','INT NULL'],['game_id','INT UNSIGNED NULL'],['session_id','BIGINT UNSIGNED NULL'],['level','INT NULL'],['note','VARCHAR(255) NULL'],['created_at','TIMESTAMP NULL']]);
-  if (await tableExists(conn,'pc_transactions')) {
+  if (!process.env.SKIP_PLAYERS_WALLET && await tableExists(conn,'pc_transactions')) {
     const [rows] = await conn.query('SELECT * FROM pc_transactions');
     const n = DRY ? rows.length : await insertRows(conn,'wallet_transactions', rows, (r)=>({
       id:r.id, player_id:r.promo_player_id || r.player_id || null, type:r.type || r.tx_type || 'earn', points:r.points ?? r.amount ?? 0,

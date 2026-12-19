@@ -55,13 +55,17 @@ api.interceptors.response.use(
     const isLoginPath = window.location.pathname.includes('/login');
     const isVerifyOtp = err.config?.url?.includes('verify-otp');
     const isPlayerRoute = /pauth|play/.test(err.config?.url || '');
+    // The player page (and the arcade game popup embedding it) must never be
+    // navigated away to /login by a background request failing.
+    const isPlayerPage = window.location.pathname.startsWith('/play');
+    const isEmbedded = (() => { try { return window.self !== window.top } catch { return true } })();
 
     if (isAuthError && !isLoginPath && !isVerifyOtp) {
       // Player/game endpoints (/play/*, /pauth/*) are auth-optional: guests can
       // play without an account. A 401/403 here (e.g. stale/expired player token)
       // must NOT kick the player out of the game to /login — the login prompt
       // only belongs after the game ends and can always be skipped.
-      if (isPlayerRoute) {
+      if (isPlayerRoute || isPlayerPage || isEmbedded) {
         ['playerToken', 'playerUser'].forEach(k => {
           localStorage.removeItem(k);
           sessionStorage.removeItem(k);

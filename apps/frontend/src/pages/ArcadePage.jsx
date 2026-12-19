@@ -282,8 +282,15 @@ export default function ArcadePage() {
 
   // Game iframe tells us when a guest logs in/registers → close the game,
   // refresh counts, and celebrate the welcome bonus for fresh registrations.
+  // It also tells us when a finished game's continue/close button is pressed →
+  // close the popup instead of letting the iframe navigate to other pages.
   useEffect(() => {
     const onMsg = (e) => {
+      if (e.data?.type === 'pg:game-complete') {
+        setActiveGame(null)
+        loadGames()
+        return
+      }
       if (e.data?.type !== 'pg:auth') return
       setActiveGame(null) // back to the arcade after "You're in!"
       loadGames()

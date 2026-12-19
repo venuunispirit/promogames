@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+﻿import { useState, useEffect, useRef, useCallback } from 'react'
 import WaveformPlayer from '../../apps/frontend/src/pages/WaveformPlayer'
 import api from '../../apps/frontend/src/api'
 
@@ -188,7 +188,7 @@ export default function SoundifyPlayerPage({ gameData, sessionToken: initToken, 
     resultRef.current = { correct: 0, total: songList.length }
   }
 
-  const handleOptionSelect = useCallback((optIdx) => {
+  const handleOptionSelect = useCallback(async (optIdx) => {
     if (answered) return
     if (timerRef.current) clearInterval(timerRef.current)
     if (replayTimeoutRef.current) clearTimeout(replayTimeoutRef.current)
@@ -199,8 +199,16 @@ export default function SoundifyPlayerPage({ gameData, sessionToken: initToken, 
     const song = songList[currentSong]
     if (!song) return
 
-    const correctIdx = song.correct_option
-    const isCorrect = optIdx === correctIdx
+    let isCorrect = false
+    try {
+      const ans = await api.post('/play/session/answer', {
+        session_token: sessionToken,
+        question_id: song.id,
+        option_id: optIdx,
+        question_type: 'soundify'
+      })
+      isCorrect = !!ans.data?.is_correct
+    } catch {}
 
     if (isCorrect) {
       playSound(rs(st.sound_correct_id))
@@ -213,16 +221,7 @@ export default function SoundifyPlayerPage({ gameData, sessionToken: initToken, 
     }
 
     setSelectedOption(optIdx)
-
-    try {
-      api.post('/play/session/answer', {
-        session_token: sessionToken,
-        question_id: song.id,
-        option_id: optIdx,
-        question_type: 'soundify'
-      }).catch(() => {})
-    } catch {}
-  }, [answered, currentSong, songList, sessionToken, st])
+  }, [answered, currentSong, songList, sessionToken, st, rs, stopAudio])
 
   useEffect(() => {
     if (timer === 0 && phase === 'playing' && !answered) {
@@ -330,7 +329,7 @@ export default function SoundifyPlayerPage({ gameData, sessionToken: initToken, 
         {!!st.terms_enabled && (st.terms_text || st.terms_url) && (
           <div style={{ display:'flex', alignItems:'flex-start', gap:10, marginBottom:16, textAlign:'left' }}>
             <div onClick={() => setTermsAgreed(!termsAgreed)} style={{ width:22, height:22, flexShrink:0, marginTop:2, border:`2px solid ${termsAgreed?'#8b5cf6':'rgba(255,255,255,.3)'}`, borderRadius:5, background:termsAgreed?'#8b5cf6':'transparent', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', transition:'all .15s' }}>
-              {termsAgreed && <span style={{color:'#fff',fontSize:12,fontWeight:700}}>✓</span>}
+              {termsAgreed && <span style={{color:'#fff',fontSize:12,fontWeight:700}}>âœ“</span>}
             </div>
             <span style={{fontSize:13,color:'rgba(255,255,255,.6)',lineHeight:1.5}}>
               I agree to the{' '}
@@ -407,8 +406,7 @@ export default function SoundifyPlayerPage({ gameData, sessionToken: initToken, 
             const text = song[`option_${n}`]
             let className = 'sf-opt'
             if (answered) {
-              if (n === song.correct_option) className += ' correct'
-              else if (n === selectedOption) className += ' wrong'
+              if (n === selectedOption) className += feedback?.type === 'correct' ? ' correct' : ' wrong'
               else className += ' disabled'
             }
             return (
@@ -450,3 +448,4 @@ export default function SoundifyPlayerPage({ gameData, sessionToken: initToken, 
     </div></div>}
   </div></>)
 }
+

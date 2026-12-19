@@ -6,17 +6,18 @@ const API_BASE = '/api'
 
 /* ─── helpers ───────────────────────────────────────────── */
 function buildGrid(words, rows, cols) {
-  // grid[r][c] = { letter, wordIds: [] }
+  // grid[r][c] = { letter, wordIds: [] }  (letter is a presence flag only; answers never sent to client)
   const grid = Array.from({ length: rows }, () =>
     Array.from({ length: cols }, () => ({ letter: null, wordIds: [] }))
   )
   for (const w of words) {
-    if (!w.word_text) continue
-    for (let i = 0; i < w.word_text.length; i++) {
+    const len = w.word_length || (typeof w.word_text === 'string' ? w.word_text.length : 0)
+    if (!len) continue
+    for (let i = 0; i < len; i++) {
       const r = w.direction === 'down'   ? w.start_row + i : w.start_row
       const c = w.direction === 'across' ? w.start_col + i : w.start_col
       if (r < rows && c < cols) {
-        grid[r][c].letter = w.word_text[i]
+        grid[r][c].letter = '#'
         grid[r][c].wordIds.push(w.id)
       }
     }
@@ -313,7 +314,7 @@ export default function CrosswordPlayerPage({ gameData, sessionToken, sessionId,
 
   const revealLetter = async () => {
     if (!selectedWord || !sessionToken) return;
-    const len = selectedWord.word_text?.length || 0;
+    const len = selectedWord.word_length || selectedWord.word_text?.length || 0;
     if (!len) return;
     let target = -1;
     for (let i = 0; i < len; i++) {
@@ -336,7 +337,7 @@ export default function CrosswordPlayerPage({ gameData, sessionToken, sessionId,
       setInputs(newInputs);
       let complete = true;
       let attempt = '';
-      const fullLen = selectedWord.word_text?.length || 0;
+      const fullLen = selectedWord.word_length || selectedWord.word_text?.length || 0;
       for (let i = 0; i < fullLen; i++) {
         const wr = selectedWord.direction === 'down'   ? selectedWord.start_row + i : selectedWord.start_row
         const wc = selectedWord.direction === 'across' ? selectedWord.start_col + i : selectedWord.start_col
@@ -431,13 +432,10 @@ export default function CrosswordPlayerPage({ gameData, sessionToken, sessionId,
   const handleInput = async (r, c, val) => {
     // Prevent interaction if part of a solved word
     const isLocked = grid[r][c].wordIds.some(id => correct[id]);
-    console.log('DEBUG handleInput: cell', r, c, 'wordIds:', grid[r][c].wordIds, 'correct state:', correct, 'isLocked:', isLocked);
     if (isLocked) return;
 
     isTypingRef.current = true
     const ch = val.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(-1)
-    
-    // Play sound if a valid letter was entered
     if (ch) playKeySound(soundEnabled)
 
     const key = `${r},${c}`
@@ -463,7 +461,7 @@ export default function CrosswordPlayerPage({ gameData, sessionToken, sessionId,
       for (const w of touchedWords) {
         let allFilled = true
         let attempt = ''
-        const fullLen = w.word_text?.length || 0
+        const fullLen = w.word_length || (typeof w.word_text === 'string' ? w.word_text.length : 0)
         for (let i = 0; i < fullLen; i++) {
           const wr = w.direction === 'down'   ? w.start_row + i : w.start_row
           const wc = w.direction === 'across' ? w.start_col + i : w.start_col

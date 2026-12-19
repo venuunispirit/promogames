@@ -1,4 +1,4 @@
-import { lazy, useState, useEffect, useRef, useCallback, useMemo, useContext, useReducer } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, useContext, useReducer } from 'react'
 import LogoLoader from '../components/LogoLoader'
 
 import useTTS from '../hooks/useTTS'
@@ -9,6 +9,18 @@ import axios from 'axios'
 import PlayerAuthModal from '../components/PlayerAuthModal'
 import ShareMenu from '../components/ShareMenu'
 import { attachPromoCoinCapture } from '../lib/promocoins'
+import { quizCompletionModalEnabled, quizShouldSkipGuestAuth, quizSubmitRedirect, QuizThankYouCloseButton, QuizThankYouVoucher } from '@games/quiz/thankyou.jsx'
+
+// True when the player page runs inside the arcade game popup (iframe).
+// In that case finishing a game must notify the parent instead of navigating
+// the iframe to other pages (home / dashboard / play page).
+function isEmbedded() {
+  try { return window.self !== window.top } catch { return true }
+}
+
+function notifyParentGameComplete() {
+  try { window.parent?.postMessage({ type: 'pg:game-complete' }, '*') } catch {}
+}
 
 // ── Lazy-load game player pages ──────────────────────────────────────────────
 // Each game is only downloaded when the user actually plays it, instead of all
@@ -380,6 +392,7 @@ export default function PlayerPage() {
   const [selectValue, setSelectValue] = useState('')
   const [shortAnswerText, setShortAnswerText] = useState('')
   const [answered, setAnswered] = useState(false)
+  const [answerCorrect, setAnswerCorrect] = useState(null)
   const [revealedCorrectId, setRevealedCorrectId] = useState(null)
   const [score, setScore] = useState(0)
   const [totalScoreable, setTotalScoreable] = useState(0)
@@ -544,6 +557,7 @@ export default function PlayerPage() {
   // Post-game "save your progress" prompt for guests
   const [showSaveAuth, setShowSaveAuth] = useState(false)
   const [saveClaim, setSaveClaim] = useState(null) // { pc_awarded, score_info }
+  const [rewardVoucher, setRewardVoucher] = useState(null)
 
   const activeSoundsRef = useRef([])
   const completingRef = useRef(false)
@@ -967,6 +981,7 @@ export default function PlayerPage() {
     try {
       const res = await api.post('/play/session/complete', { session_token: token })
       setRedirectUrl(res.data.redirect_url)
+      setRewardVoucher(res.data.reward_voucher || res.data.session?.reward_voucher || null)
       const sess = res.data.session
       if (sess) {
         setScore(sess.score || 0)
@@ -1007,6 +1022,7 @@ export default function PlayerPage() {
       setTotalScoreable(data.session.total_scoreable || 0)
     }
     setRedirectUrl(data?.redirect_url || null)
+    setRewardVoucher(data?.reward_voucher || data?.session?.reward_voucher || null)
     if (game?.game_type === 'promogames') return
     setPhase('thankyou')
   }, [game, playerProfile])
@@ -1038,6 +1054,8 @@ export default function PlayerPage() {
   // Auto-pop the centered login card for guests when they finish a game
   useEffect(() => {
     if (phase !== 'thankyou') return
+    if (isEmbedded()) return
+    if (quizShouldSkipGuestAuth(game)) return
     if (game?.force_login !== false && !(localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken'))) {
       setShowSaveAuth(true)
     }
@@ -1047,6 +1065,8 @@ export default function PlayerPage() {
   // covers games whose own result screens bypass the thankyou phase
   useEffect(() => {
     const onDone = () => {
+      if (isEmbedded()) return
+      if (quizShouldSkipGuestAuth(game)) return
       if (game?.force_login !== false && !(localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken'))) {
         setShowSaveAuth(true)
       }
@@ -1065,6 +1085,7 @@ export default function PlayerPage() {
       setSelectValue('')
       setShortAnswerText('')
       setAnswered(false)
+      setAnswerCorrect(null)
       setRevealedCorrectId(null)
       setQuestionKey(k => k + 1)
     }
@@ -1116,16 +1137,15 @@ export default function PlayerPage() {
 
   // Correctness is decided by the server, never by the client payload.
   let serverCorrect = false
-  let correctOptionId = null
   try {
     const ans = await api.post('/play/session/answer', {
       session_token: token, question_id: question.id,
       option_id: opt.id, question_type: question.question_type
     })
     serverCorrect = ans.data?.is_correct === true
-    correctOptionId = ans.data?.correct_option_id ?? null
   } catch {}
-  setRevealedCorrectId(correctOptionId)
+  setAnswerCorrect(serverCorrect)
+  setRevealedCorrectId(null)
 
   if (question.question_type === 'right_wrong') {
     if (serverCorrect) {
@@ -1245,6 +1265,8 @@ export default function PlayerPage() {
   }
 
   const s = game?.settings || {}
+  const isQuiz = game?.category === 'quiz'
+  const completionModalEnabled = isQuiz && quizCompletionModalEnabled(s)
   const tpl = s.templateConfig || {}
   const primaryColor = s.primary_color || tpl.primary_color || '#7c6ff7'
   const fontFamily = s.font_family || tpl.font_family || 'DM Sans'
@@ -1268,17 +1290,14 @@ export default function PlayerPage() {
     const isSelected = currentSelectedOpt?.id === opt.id
 
     if (isRightWrong) {
-      if (revealedCorrectId != null && String(opt.id) === String(revealedCorrectId)) {
-        // Always show correct option green — even when wrong answer selected
-        return { bg: '#22c55e', text: '#fff', border: '2px solid #16a34a', shadow: '0 4px 20px rgba(34,197,94,0.45)', opacity: 1, scale: 'scale(1)' }
-      } else if (isSelected) {
-        // The wrong option the user picked — show red
-        return { bg: '#ef4444', text: '#fff', border: '2px solid #dc2626', shadow: '0 4px 20px rgba(239,68,68,0.45)', opacity: 1, scale: 'scale(0.97)' }
-      } else {
-        // Other wrong options — dimmed red
-        return { bg: '#ef4444', text: '#fff', border: '2px solid #dc2626', shadow: 'none', opacity: 0.45, scale: 'scale(0.97)' }
+      if (isSelected) {
+        return answerCorrect
+          ? { bg: '#22c55e', text: '#fff', border: '2px solid #16a34a', shadow: '0 4px 20px rgba(34,197,94,0.45)', opacity: 1, scale: 'scale(1)' }
+          : { bg: '#ef4444', text: '#fff', border: '2px solid #dc2626', shadow: '0 4px 20px rgba(239,68,68,0.45)', opacity: 1, scale: 'scale(0.97)' }
       }
-    } else {
+      return { bg: opt.option_color || '#1a1a2e', text: opt.option_text_color || '#ffffff', border: '2px solid transparent', shadow: '0 2px 8px rgba(0,0,0,0.1)', opacity: 0.5, scale: 'scale(1)' }
+    }
+    else {
       if (isSelected) {
         return { bg: primaryColor, text: '#fff', border: `2px solid ${primaryColor}`, shadow: `0 4px 16px ${primaryColor}55`, opacity: 1, scale: 'scale(0.97)' }
       }
@@ -1575,12 +1594,25 @@ export default function PlayerPage() {
     const confirmGifUrl = s.submit_confirm_gif_url || null
 
 const handleSubmitExplore = () => {
+  if (isQuiz && completionModalEnabled) {
+    setShowSubmitModal(true)
+    return
+  }
+  if (isQuiz) {
+    const targetUrl = quizSubmitRedirect({ redirectUrl, game })
+    if (targetUrl) {
+      if (isEmbedded()) { notifyParentGameComplete(); return }
+      window.top.location.href = targetUrl
+      return
+    }
+  }
   setShowSubmitModal(true)
   // Removed auto-redirect - now only redirects on button click
 }
 
 const handleModalConfirm = () => {
   setShowSubmitModal(false)
+  if (isEmbedded()) { notifyParentGameComplete(); return }
   if (redirectUrl) {
     window.top.location.href = redirectUrl
   } else if (playerProfile) {
@@ -1592,6 +1624,7 @@ const handleModalConfirm = () => {
 
 const handleModalClose = () => {
   setShowSubmitModal(false)
+  if (isEmbedded()) { notifyParentGameComplete(); return }
   window.location.href = `/play/${gameName}/${companyName}`
 }
 
@@ -1741,6 +1774,16 @@ const handleModalClose = () => {
             </div>
           )}
 
+          {/* Voucher Offer reward */}
+          <QuizThankYouVoucher
+            s={s}
+            voucher={rewardVoucher}
+            playerName={playerProfile?.name || playerProfile?.full_name || playerProfile?.player_name || (Object.keys(formData || {}).find(k => /name/i.test(k)) ? formData[Object.keys(formData || {}).find(k => /name/i.test(k))] : '')}
+            gameName={game?.name || ''}
+            score={score}
+            total={totalScoreable}
+          />
+
           {/* Submit Button */}
           <button
             onClick={handleSubmitExplore}
@@ -1764,6 +1807,13 @@ const handleModalClose = () => {
               </svg>
             </span>
           </button>
+
+          {/* Standalone close button — shown on the thank-you page directly
+              when the completion modal is disabled, since the modal's own
+              close button (close_button_text) never gets a chance to render. */}
+          {isQuiz && !completionModalEnabled && (
+            <QuizThankYouCloseButton onClick={handleModalClose} s={s} ff={ff} />
+          )}
 
           {/* PC rule — guests earn no Promo Coins, only registered players do */}
           {!playerProfile && !saveClaim?.pc_awarded && (

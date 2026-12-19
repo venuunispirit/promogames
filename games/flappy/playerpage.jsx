@@ -10,6 +10,7 @@ export default function FlappyPlayerPage({ gameData, sessionToken, onComplete })
   const rafRef = useRef(null);
   const bgMusicRef = useRef(null);
   const bgMusicGainRef = useRef(null);
+  const countdownTimerRef = useRef(null);
 
   const gRef = useRef({
     bird: { x: 90, y: LOGICAL_H / 2, r: 12, vy: 0 },
@@ -23,12 +24,14 @@ export default function FlappyPlayerPage({ gameData, sessionToken, onComplete })
     soundOn: true,
     score: 0,
     best: gameData?.high_score || 0,
+    countdown: 0,
   });
 
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(gameData?.high_score || 0);
   const [uiState, setUiState] = useState("home");
   const [soundOn, setSoundOn] = useState(true);
+  const [countdown, setCountdown] = useState(0);
 
   const makeClouds = () => {
     const arr = [];
@@ -43,8 +46,16 @@ export default function FlappyPlayerPage({ gameData, sessionToken, onComplete })
     return arr;
   };
 
+  const clearCountdown = useCallback(() => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+  }, []);
+
   const resetGame = useCallback(() => {
     const g = gRef.current;
+    clearCountdown();
     g.bird = { x: 90, y: LOGICAL_H / 2, r: 12, vy: 0 };
     g.pipes = [];
     g.frame = 0;
@@ -52,9 +63,38 @@ export default function FlappyPlayerPage({ gameData, sessionToken, onComplete })
     g.clouds = makeClouds();
     g.groundOffset = 0;
     g.state = "home";
+    g.countdown = 0;
     setScore(0);
     setUiState("home");
-  }, []);
+    setCountdown(0);
+  }, [clearCountdown]);
+
+  const startCountdown = useCallback(() => {
+    const g = gRef.current;
+    clearCountdown();
+    g.state = "countdown";
+    g.countdown = 3;
+    setUiState("countdown");
+    setCountdown(3);
+    countdownTimerRef.current = setInterval(() => {
+      const cur = gRef.current;
+      if (cur.state !== "countdown") {
+        clearCountdown();
+        return;
+      }
+      cur.countdown -= 1;
+      if (cur.countdown <= 0) {
+        clearCountdown();
+        cur.countdown = 0;
+        cur.state = "playing";
+        setCountdown(0);
+        setUiState("playing");
+        playBackgroundMusic();
+      } else {
+        setCountdown(cur.countdown);
+      }
+    }, 1000);
+  }, [clearCountdown]);
 
   const getAudioCtx = () => {
     if (!audioCtxRef.current) {
@@ -87,7 +127,10 @@ export default function FlappyPlayerPage({ gameData, sessionToken, onComplete })
   const sfxHit = () => tone(180, 0.35, "sawtooth", 0.2, { slideTo: 60 });
 
   const playBackgroundMusic = () => {
-    if (bgMusicRef.current) return;
+    if (bgMusicRef.current) {
+      bgMusicRef.current.play().catch(() => {});
+      return;
+    }
     const audio = new Audio("/flappy-bg-music.mp3");
     audio.loop = true;
     audio.volume = 0.3;
@@ -130,10 +173,7 @@ export default function FlappyPlayerPage({ gameData, sessionToken, onComplete })
     getAudioCtx();
 
     if (g.state === "home") {
-      g.state = "playing";
-      setUiState("playing");
-      // Start background music when game starts
-      playBackgroundMusic();
+      startCountdown();
       return;
     }
     if (g.state === "playing") {
@@ -143,33 +183,31 @@ export default function FlappyPlayerPage({ gameData, sessionToken, onComplete })
     }
     if (g.state === "over") {
       resetGame();
-      gRef.current.state = "playing";
-      setUiState("playing");
-      playBackgroundMusic();
+      startCountdown();
     }
-  }, [resetGame]);
+  }, [resetGame, startCountdown]);
 
-const togglePause = useCallback((e) => {
+  const togglePause = useCallback((e) => {
     e.preventDefault();
     e.stopPropagation();
     const g = gRef.current;
-    if (g.state === "playing") {
+    if (g.state === "playing" || g.state === "countdown") {
+      clearCountdown();
       g.state = "paused";
+      g.countdown = 0;
+      setCountdown(0);
       setUiState("paused");
       if (bgMusicRef.current) bgMusicRef.current.pause();
     } else if (g.state === "paused") {
-      g.state = "playing";
-      setUiState("playing");
-      if (bgMusicRef.current) bgMusicRef.current.play().catch(() => {});
+      startCountdown();
     }
-  }, []);
+  }, [startCountdown, clearCountdown]);
 
   const resume = useCallback((e) => {
     e.preventDefault();
     e.stopPropagation();
-    gRef.current.state = "playing";
-    setUiState("playing");
-  }, []);
+    startCountdown();
+  }, [startCountdown]);
 
   const goHome = useCallback(
     (e) => {
@@ -272,6 +310,7 @@ const togglePause = useCallback((e) => {
     drawBird(ctx, g.bird);
 
     if (g.state === "home") drawHome(ctx, g.best);
+    if (g.state === "countdown") drawCountdown(ctx, g.countdown);
     if (g.state === "over") drawOver(ctx, g.score, g.best);
     if (g.state === "paused") drawPausedDim(ctx);
   };
@@ -300,11 +339,12 @@ const togglePause = useCallback((e) => {
 
     return () => {
       cancelAnimationFrame(rafRef.current);
+      clearCountdown();
       window.removeEventListener("resize", resize);
       window.removeEventListener("orientationchange", resize);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
+  }, [clearCountdown]);
 
   const onCanvasPointerDown = (e) => {
     e.preventDefault();
@@ -374,9 +414,9 @@ const togglePause = useCallback((e) => {
           {soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
         </button>
 
-        {(uiState === "playing" || uiState === "paused") && (
-          <button onPointerDown={togglePause} title="Pause" style={iconBtnStyle({ left: 10 })}>
-            {uiState === "paused" ? <Play size={18} /> : <Pause size={18} />}
+        {(uiState === "playing" || uiState === "paused" || uiState === "countdown") && (
+          <button onPointerDown={togglePause} title={uiState === "playing" ? "Pause" : "Resume"} style={iconBtnStyle({ left: 10 })}>
+            {uiState === "playing" ? <Pause size={18} /> : <Play size={18} />}
           </button>
         )}
 
@@ -626,4 +666,15 @@ function drawOver(ctx, score, best) {
 function drawPausedDim(ctx) {
   ctx.fillStyle = "rgba(20,10,36,0.6)";
   ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+}
+
+function drawCountdown(ctx, n) {
+  ctx.fillStyle = "rgba(20,10,36,0.35)";
+  ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "700 72px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(Math.max(1, n || 1)), LOGICAL_W / 2, LOGICAL_H / 2);
+  ctx.textBaseline = "alphabetic";
 }

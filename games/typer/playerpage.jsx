@@ -1247,6 +1247,28 @@ button{ font-family:'Inter', sans-serif; cursor:pointer; border:none; -webkit-ta
               <div className="streak-popup-layer" id="streak-popup-layer"></div>
             </div>
           </div>
+          <div className="paper-frame">
+            <div className="rollers"><div className="roll l"></div><div className="bar"></div><div className="roll r"></div></div>
+            <div className="paper-card">
+              <div className="countdown-overlay hidden" id="countdown-overlay"></div>
+              <div className="letters-badge" id="letters-badge">3 letters</div>
+              <div className="ladder-stage">
+                <svg className="ladder-ring" viewBox="0 0 300 300" aria-hidden="true">
+                  <circle className="ring-track" cx="150" cy="150" r="146"/>
+                  <circle className="ring-progress" id="ring-progress" cx="150" cy="150" r="146"/>
+                  <circle className="dot" cx="150" cy="6" r="3.4"/><circle className="dot" cx="272" cy="82" r="3.4"/><circle className="dot" cx="272" cy="218" r="3.4"/><circle className="dot" cx="150" cy="294" r="3.4"/><circle className="dot" cx="28" cy="218" r="3.4"/><circle className="dot" cx="28" cy="82" r="3.4"/>
+                </svg>
+                <div className="flash" id="flash"></div>
+                <div className="impact-ring" id="impact-ring"></div>
+                <svg id="bell-indicator" className="bell-indicator" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                <div className="word-ladder" id="word-ladder"><div className="ladder-track" id="ladder-track"></div></div>
+              </div>
+              <div className="tap-veil" id="tap-veil">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h12"/></svg>
+                Tap here to bring up your keyboard and start typing
+              </div>
+            </div>
+          </div>
           <div className="game-footer">
             <button className="btn-ghost" id="quit-btn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 6l12 12M18 6 6 18"/></svg>

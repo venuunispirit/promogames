@@ -93,6 +93,19 @@ router.put('/:gameId/settings', auth, async (req, res) => {
   }
 });
 
+async function requirePlayerSession(req, res, gameId, sessionToken) {
+  if (!sessionToken) {
+    res.status(400).json({ success: false, message: 'session_token is required' });
+    return null;
+  }
+  const [rows] = await db.query('SELECT id, game_id FROM player_sessions WHERE session_token = ?', [sessionToken]);
+  if (!rows.length || String(rows[0].game_id) !== String(gameId)) {
+    res.status(401).json({ success: false, message: 'Invalid session' });
+    return null;
+  }
+  return rows[0];
+}
+
 function seededRandom(seed) {
   let s = seed % 2147483647;
   if (s <= 0) s += 2147483646;
@@ -134,10 +147,12 @@ function getMazeSize(level, min, max) {
   return Math.max(min, Math.min(s, max));
 }
 
-router.get('/:gameId/generate', auth, async (req, res) => {
+router.get('/:gameId/generate', async (req, res) => {
   try {
     const level = parseInt(req.query.level) || 1;
     const sessionToken = req.query.session_token || '';
+    const session = await requirePlayerSession(req, res, req.params.gameId, sessionToken);
+    if (!session) return;
     const [rows] = await db.query('SELECT * FROM stickmaze_settings WHERE game_id = ?', [req.params.gameId]);
     const s = rows[0] || {};
     const min = parseInt(s.grid_size_min) || 5;
@@ -166,9 +181,11 @@ router.get('/:gameId/generate', auth, async (req, res) => {
   }
 });
 
-router.post('/:gameId/progress', auth, async (req, res) => {
+router.post('/:gameId/progress', async (req, res) => {
   const { session_token, level, completed, time_spent, collectibles_found } = req.body;
   try {
+    const session = await requirePlayerSession(req, res, req.params.gameId, session_token);
+    if (!session) return;
     const [existing] = await db.query(
       'SELECT * FROM stickmaze_progress WHERE game_id = ? AND session_token = ?',
       [req.params.gameId, session_token]
@@ -201,11 +218,14 @@ router.post('/:gameId/progress', auth, async (req, res) => {
   }
 });
 
-router.get('/:gameId/progress', auth, async (req, res) => {
+router.get('/:gameId/progress', async (req, res) => {
   try {
+    const sessionToken = req.query.session_token || '';
+    const session = await requirePlayerSession(req, res, req.params.gameId, sessionToken);
+    if (!session) return;
     const [rows] = await db.query(
       'SELECT * FROM stickmaze_progress WHERE game_id = ? AND session_token = ?',
-      [req.params.gameId, req.query.session_token]
+      [req.params.gameId, sessionToken]
     );
     res.json({ success: true, progress: rows[0] || null });
   } catch (err) {

@@ -99,6 +99,7 @@ const SpacePlayerPage = () => {
           setKills(progress.kills || 0);
           setTimeElapsed(progress.time_elapsed || 0);
           setDeaths(progress.deaths || 0);
+          setBestScore(progress.best_score || 0);
           setBestTime(progress.best_time || null);
         }
       })

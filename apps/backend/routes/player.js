@@ -22,34 +22,29 @@ function getPromoPlayerId(req) {
 }
 
 // Upsert per-player best score (GREATEST) + all-time high score.
-// Identity is either a logged-in player (player_id) or a guest (device_id).
-// player_best_scores schema: player_id, device_id, game_id, best_score, updated_at.
+// player_best_scores schema: promo_player_id, game_id, best_score, plays, updated_at.
 async function recordBestScore({ promoPlayerId, deviceId }, gameId, finalScore) {
-  let playerId = promoPlayerId || null;
-  // A logged-in player's best is stored on their promo_players.id (player_id);
-  // a guest's is stored on their persistent device_id.
-  const idCol = playerId ? 'player_id' : 'device_id';
-  const idVal = playerId ? playerId : deviceId;
-  if (!idVal) {
+  const playerId = promoPlayerId || null;
+  if (!playerId) {
     await db.query('UPDATE games SET high_score = GREATEST(COALESCE(high_score, 0), ?) WHERE id = ?', [finalScore, gameId]);
     return { player_best: null, high_score: finalScore, is_new_best: false };
   }
 
   const [existing] = await db.query(
-    `SELECT best_score FROM player_best_scores WHERE ${idCol} = ? AND game_id = ?`,
-    [idVal, gameId]
+    'SELECT best_score FROM player_best_scores WHERE promo_player_id = ? AND game_id = ?',
+    [playerId, gameId]
   );
 
   if (existing.length > 0) {
     await db.query(
-      `UPDATE player_best_scores SET best_score = GREATEST(best_score, ?), updated_at = CURRENT_TIMESTAMP WHERE ${idCol} = ? AND game_id = ?`,
-      [finalScore, idVal, gameId]
+      'UPDATE player_best_scores SET best_score = GREATEST(best_score, ?), updated_at = CURRENT_TIMESTAMP WHERE promo_player_id = ? AND game_id = ?',
+      [finalScore, playerId, gameId]
     );
   } else {
     await db.query(
-      `INSERT INTO player_best_scores (player_id, device_id, game_id, best_score)
-       VALUES (?, ?, ?, ?)`,
-      [playerId, playerId ? null : deviceId, gameId, finalScore]
+      `INSERT INTO player_best_scores (promo_player_id, game_id, best_score)
+       VALUES (?, ?, ?)`,
+      [playerId, gameId, finalScore]
     );
   }
 
@@ -70,6 +65,7 @@ async function recordBestScore({ promoPlayerId, deviceId }, gameId, finalScore) 
 const SECRET_QUESTION_KEYS = ['answer_text', 'correct_option'];
 const SECRET_OPTION_KEYS = ['is_correct'];
 const SECRET_SPIN_KEYS = ['coupon_code', 'prize_description', 'segment_type', 'weight'];
+const SECRET_SONG_KEYS = ['correct_option'];
 
 function sanitizeQuestionBank(questions) {
   if (!Array.isArray(questions)) return;
@@ -82,6 +78,14 @@ function sanitizeQuestionBank(questions) {
         for (const key of SECRET_OPTION_KEYS) delete opt[key];
       }
     }
+  }
+}
+
+function sanitizeSoundifySongs(songs) {
+  if (!Array.isArray(songs)) return;
+  for (const s of songs) {
+    if (!s || typeof s !== 'object') continue;
+    for (const key of SECRET_SONG_KEYS) delete s[key];
   }
 }
 
@@ -109,6 +113,7 @@ function sanitizeGamePayload(game) {
   if (!game || typeof game !== 'object') return game;
   sanitizeQuestionBank(game.questions);
   sanitizeSpinSegments(game.segments);
+  sanitizeSoundifySongs(game.songs);
   if (game.category === 'crossword') sanitizeCrosswordWords(game.words);
   return game;
 }
@@ -176,12 +181,6 @@ router.get('/game-data/:gameId', async (req, res) => {
       if (settings.tile_colors && typeof settings.tile_colors === 'string') {
         try { settings.tile_colors = JSON.parse(settings.tile_colors); } catch {}
       }
-    } else if (game.category === 'quiz') {
-      const [rows] = await db.query('SELECT * FROM quiz_settings WHERE game_id = ? ORDER BY id DESC LIMIT 1', [gameId]);
-      if (rows[0]) settings = { ...rows[0] };
-      for (const f of ['bg_image_url','thankyou_bg_image_url','game_logo_url','submit_confirm_gif_url']) {
-        if (settings[f] !== undefined) settings[f] = toAbs(settings[f]);
-      }
     }
 
     let questions = [];
@@ -238,16 +237,14 @@ router.get('/game-data/:gameId', async (req, res) => {
     const soundMap = {};
     for (const s of sounds) soundMap[s.id] = toAbs(s.url);
 
-    res.json({
-      success: true,
-      game: {
-        id: game.id, name: game.name, category: game.category,
-        description: game.description, redirect_url: game.redirect_url,
-        client_slug: game.client_slug, company_name: game.company_name,
-        game_type: game.game_type, status: game.status, force_login: game.force_login,
-        settings, questions, words, tiles, segments, formFields, soundMap,
-      },
-    });
+    const gamePayload = {
+      id: game.id, name: game.name, category: game.category,
+      description: game.description, redirect_url: game.redirect_url,
+      client_slug: game.client_slug, company_name: game.company_name,
+      game_type: game.game_type, status: game.status, force_login: game.force_login,
+      settings, questions, words, tiles, segments, formFields, soundMap,
+    };
+    res.json({ success: true, game: sanitizeGamePayload(gamePayload) });
   } catch (err) {
     console.error('GET game-data error:', err);
     sendError(res, err);
@@ -1218,7 +1215,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
     }
 
     // ── QUIZ / SURVEY branch ─────────────────────────────────────────────────
-    const [settings]   = await db.query('SELECT * FROM quiz_settings WHERE game_id = ?', [game.id]);
+    const settings = await fetchLegacySettingsCompat(db, 'quiz_settings', game.id);
     const [formFields] = await db.query('SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]);
     const [questions]  = await db.query('SELECT * FROM questions WHERE game_id = ? ORDER BY question_order', [game.id]);
     const [sounds]     = await db.query('SELECT * FROM sounds WHERE game_id = ?', [game.id]);
@@ -1254,7 +1251,7 @@ router.get('/:gameName/:companyName', async (req, res) => {
       catch { animOverrides = {}; }
     }
     const mergedConfig = { ...templateConfig, ...animOverrides };
-    // explicit quiz_settings color/font/language/tts fields override template
+    // explicit game_settings/type_config fields override template
     for (const k of ['primary_color','bg_color','font_family','option_text_color','option_color','border_color','enable_mascot','enable_speech','speech_language','speech_rate','speech_pitch','next_button_text','next_button_text_color','next_button_bg_color','start_button_text']) {
       if (safeSettings[k] !== undefined && safeSettings[k] !== null && safeSettings[k] !== '') mergedConfig[k] = safeSettings[k];
     }
@@ -1359,7 +1356,7 @@ router.post('/session/start', async (req, res) => {
     // ── Question pool: select random subset if configured ──
     let selectedQuestions = null;
     try {
-      const [settingsRows] = await db.query('SELECT randomize_questions, questions_per_session FROM quiz_settings WHERE game_id = ? ORDER BY id DESC LIMIT 1', [game_id]);
+      const settingsRows = (await fetchLegacySettingsCompat(db,'quiz_settings', game_id)).map(r=>({randomize_questions:r.randomize_questions, questions_per_session:r.questions_per_session}));
       const qs = settingsRows[0];
       if (qs && qs.randomize_questions && qs.questions_per_session > 0) {
         const [allQ] = await db.query('SELECT id FROM questions WHERE game_id = ? ORDER BY question_order', [game_id]);
@@ -1701,18 +1698,11 @@ router.get('/game/:id/score-info', async (req, res) => {
     const [rows] = await db.query('SELECT high_score FROM games WHERE id = ?', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ success: false, message: 'Game not found' });
     const playerId = getPromoPlayerId(req);
-    const deviceId = typeof req.query.device_id === 'string' ? req.query.device_id : null;
     let player_best = null;
     if (playerId) {
       const [best] = await db.query(
-        'SELECT best_score FROM player_best_scores WHERE player_id = ? AND game_id = ?',
+        'SELECT best_score FROM player_best_scores WHERE promo_player_id = ? AND game_id = ?',
         [playerId, req.params.id]
-      );
-      player_best = best.length ? best[0].best_score : null;
-    } else if (deviceId) {
-      const [best] = await db.query(
-        'SELECT best_score FROM player_best_scores WHERE device_id = ? AND game_id = ?',
-        [deviceId, req.params.id]
       );
       player_best = best.length ? best[0].best_score : null;
     }
@@ -1799,7 +1789,7 @@ router.post('/session/complete', async (req, res) => {
 
     const [games]          = await db.query('SELECT * FROM games WHERE id = ?', [session.game_id]);
     const [emailTemplates] = await db.query('SELECT * FROM email_templates WHERE game_id = ?', [session.game_id]);
-    const [settingsRows]   = await db.query('SELECT * FROM quiz_settings WHERE game_id = ?', [session.game_id]);
+    const settingsRows = await fetchLegacySettingsCompat(db,'quiz_settings', session.game_id);
     const gameSettings     = settingsRows[0] || {};
 
     const playerData  = mergedData;
@@ -1832,6 +1822,41 @@ router.post('/session/complete', async (req, res) => {
       }
     } catch {}
 
+    // --- Voucher offers reward ---
+    let rewardVoucher = session.reward_voucher || null;
+    try {
+      if (gameSettings.voucher_offers_enabled) {
+        if (!rewardVoucher) {
+          let items = [];
+          try { items = JSON.parse(gameSettings.voucher_items || '[]'); } catch (_) { items = []; }
+          items = Array.isArray(items) ? items.map(v => ({ voucher: String(v?.voucher || '').trim(), probability: Number(v?.probability) || 0 })).filter(v => v.voucher) : [];
+          if (!items.length) {
+            items = String(gameSettings.voucher_offers || '').split(',').map(s => s.trim()).filter(Boolean).map(v => ({ voucher: v, probability: 0 }));
+          }
+          if (items.length) {
+            const hasProb = items.some(v => v.probability > 0);
+            if (hasProb) {
+              const total = items.reduce((s, v) => s + (v.probability > 0 ? v.probability : 0), 0);
+              let rand = Math.random() * (total || 1);
+              rewardVoucher = items[items.length - 1].voucher;
+              for (const v of items) {
+                if (v.probability <= 0) continue;
+                rand -= v.probability;
+                if (rand <= 0) { rewardVoucher = v.voucher; break; }
+              }
+            } else {
+              rewardVoucher = items[Math.floor(Math.random() * items.length)].voucher;
+            }
+            await db.query('UPDATE player_sessions SET reward_voucher = ? WHERE id = ?', [rewardVoucher, session.id]);
+          }
+        }
+      } else {
+        rewardVoucher = null;
+      }
+    } catch (vErr) {
+      console.error('Voucher offer error:', vErr.message);
+    }
+
     if (emailEnabled && templateOk && playerEmail) {
       const template = emailTemplates[0];
       const scoreText = session.total_scoreable > 0
@@ -1855,7 +1880,8 @@ router.post('/session/complete', async (req, res) => {
         .replace(/\{\{performance_message\}\}/g, perfMsg)
         .replace(/\{\{website_link\}\}/g, 'https://www.thirdwavecoffeeroasters.com/')
         .replace(/\{\{code\}\}/g, isGuestPlayer ? (redemptionCode || '') : '')
-        .replace(/\{\{redemption_code\}\}/g, isGuestPlayer ? (redemptionCode || '') : '');
+        .replace(/\{\{redemption_code\}\}/g, isGuestPlayer ? (redemptionCode || '') : '')
+        .replace(/\{\{voucher\}\}/g, rewardVoucher || '');
 
       const htmlEmail = `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
         <body style="margin:0;padding:0;background:#f4f4f4;font-family:Arial,sans-serif;">
@@ -2068,6 +2094,7 @@ router.post('/session/complete', async (req, res) => {
       pc_reward: pcReward,
       redirect_url: games[0]?.redirect_url || null,
       spin_result: mergedData.spin_result || null,
+      reward_voucher: rewardVoucher,
     });
   } catch (err) {
     console.error('Complete session error:', err);
@@ -2081,11 +2108,11 @@ router.get('/hero-games', async (req, res) => {
     const [games] = await db.query(`
       SELECT g.id, g.name, g.slug, g.category,
              c.slug as client_slug,
-             qs.game_logo_url, qs.bg_image_url,
+             gs.logo_url AS game_logo_url, gs.bg_image_url,
              (SELECT COUNT(*) FROM player_sessions ps WHERE ps.game_id = g.id) as play_count
       FROM games g
       JOIN clients c ON g.client_id = c.id
-      LEFT JOIN quiz_settings qs ON qs.game_id = g.id
+      LEFT JOIN game_settings gs ON gs.game_id = g.id
       WHERE g.show_in_hero_page = 1 AND g.is_active = 1
       ORDER BY play_count DESC
       LIMIT 10
@@ -2103,11 +2130,11 @@ router.get('/play-page-games', async (req, res) => {
     const [branded] = await db.query(`
       SELECT g.id, g.name, g.slug, g.category, g.game_type, g.high_score,
              c.slug as client_slug, c.company_name,
-             g.thumbnail_url, qs.game_logo_url, qs.bg_image_url,
+             g.thumbnail_url, gs.logo_url AS game_logo_url, gs.bg_image_url,
              (SELECT COUNT(*) FROM player_sessions ps WHERE ps.game_id = g.id) as play_count
       FROM games g
       JOIN clients c ON g.client_id = c.id
-      LEFT JOIN quiz_settings qs ON qs.game_id = g.id
+      LEFT JOIN game_settings gs ON gs.game_id = g.id
       WHERE g.show_in_play_page = 1 AND g.is_active = 1 AND g.game_type = 'branded'
       ORDER BY play_count DESC
     `);
@@ -2116,11 +2143,11 @@ router.get('/play-page-games', async (req, res) => {
     const [promoGames] = await db.query(`
       SELECT g.id, g.name, g.slug, g.category, g.game_type, g.high_score,
              c.slug as client_slug, c.company_name,
-             g.thumbnail_url, qs.game_logo_url, qs.bg_image_url,
+             g.thumbnail_url, gs.logo_url AS game_logo_url, gs.bg_image_url,
              (SELECT COUNT(*) FROM player_sessions ps WHERE ps.game_id = g.id) as play_count
       FROM games g
       JOIN clients c ON g.client_id = c.id
-      LEFT JOIN quiz_settings qs ON qs.game_id = g.id
+      LEFT JOIN game_settings gs ON gs.game_id = g.id
       WHERE g.show_in_play_page = 1 AND g.is_active = 1 AND g.game_type = 'promogames'
       ORDER BY play_count DESC
     `);
@@ -2138,11 +2165,11 @@ router.get('/dashboard-games', async (req, res) => {
     // Simplified query for initial testing, using LEFT JOINs safely
 const [games] = await db.query(`
       SELECT g.id, g.name, g.slug, g.game_type, g.category, 
-             g.redirect_url, g.description, g.game_logo_url, qs.bg_image_url,
+             g.redirect_url, g.description, COALESCE(g.game_logo_url, gs.logo_url) AS game_logo_url, gs.bg_image_url,
              c.company_name, c.slug as client_slug
       FROM games g
       JOIN clients c ON g.client_id = c.id
-      LEFT JOIN quiz_settings qs ON qs.game_id = g.id
+      LEFT JOIN game_settings gs ON gs.game_id = g.id
       WHERE g.is_active = 1
       ORDER BY g.game_type, g.name
     `)
@@ -2363,7 +2390,7 @@ router.get('/:gameName', async (req, res) => {
 
     // ── Default (quiz + other categories) ──
     const [settingsRows] = await db.query(
-      'SELECT * FROM quiz_settings WHERE game_id = ? ORDER BY id DESC LIMIT 1', [game.id]
+      'SELECT * FROM game_settings WHERE game_id = ? LIMIT 1', [game.id]
     );
     const [formFields] = await db.query(
       'SELECT * FROM form_fields WHERE game_id = ? ORDER BY field_order', [game.id]

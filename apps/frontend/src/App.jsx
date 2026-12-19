@@ -67,7 +67,7 @@ const StressBusterBuilderPage  = lazy(() => import('@games/stressbuster/builderp
 const SoundifyBuilderPage      = lazy(() => import('@games/soundify/builderpage.jsx'))
 const TicTacToeBuilderPage     = lazy(() => import('@games/tictactoe/builderpage.jsx'))
 const ChessBuilderPage         = lazy(() => import('@games/chess/builderpage.jsx'))
-const BlockBlasterBuilderPage  = lazy(() => import('./pages/BlockBlasterBuilderPage.jsx'))
+const BlockBlasterBuilderPage  = lazy(() => import('@games/blockblaster/builderpage.jsx'))
 const SpotRegBuilderPage       = lazy(() => import('@games/spotreg/builderpage.jsx'))
 const SpotRegPlayerPage        = lazy(() => import('@games/spotreg/playerpage.jsx'))
 const CandyBlastBuilderPage    = lazy(() => import('@games/candyblast/builderpage.jsx'))

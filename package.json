@@ -15,6 +15,9 @@
     "build": "npm run build:frontend",
     "start": "node apps/backend/server.js",
     "init-db": "node apps/backend/config/initDB.js",
+    "db:migrate": "node migrate-db-to-optimized.js",
+    "db:migrate:dry": "node migrate-db-to-optimized.js --dry-run",
+    "db:migrate:cutover": "node migrate-db-to-optimized.js --cutover",
     "db:migrate:optimized": "node apps/backend/scripts/migrate-to-optimized-db.js",
     "db:migrate:optimized:dry": "node apps/backend/scripts/migrate-to-optimized-db.js --dry-run",
     "db:cutover:optimized": "node apps/backend/scripts/cutover-to-optimized-db.js"

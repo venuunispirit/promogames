@@ -882,7 +882,12 @@ const [nameInput,     setNameInput]     = useState('')
       if (g.questions?.length) setSelectedQuestionId(g.questions[0].id)
       setFormFields(g.formFields||[])
       setEmailTemplate(g.emailTemplate||{})
-      setSettings({ ...(g.settings||{}), meta_description: g.meta_description || g.settings?.meta_description || '' })
+      const loadedSettings = { ...(g.settings||{}), meta_description: g.meta_description || g.settings?.meta_description || '' }
+      if (loadedSettings.voucher_items) {
+        try { loadedSettings.voucher_items = typeof loadedSettings.voucher_items === 'string' ? JSON.parse(loadedSettings.voucher_items) : loadedSettings.voucher_items }
+        catch { loadedSettings.voucher_items = [] }
+      }
+      setSettings(loadedSettings)
       setSounds(g.sounds||[])
       setSlugInput(g.slug||'')
       setRedirectUrl(g.redirect_url||'')
@@ -1150,8 +1155,9 @@ const [nameInput,     setNameInput]     = useState('')
         'show_completion_modal','completion_heading_text','completion_subtext',
         'completion_show_confetti','completion_show_progress_bar',
         'completion_progress_bar_color','close_button_text','close_button_text_color','completion_redirect_url',
-        'code_generation_enabled','code_from','code_to','code_show_on_thank_you','code_send_in_email','code_label','meta_description']
-      const bools = ['show_progress','terms_enabled','send_email','randomize_questions','enable_mascot','enable_speech','code_generation_enabled','code_show_on_thank_you','code_send_in_email']
+        'code_generation_enabled','code_from','code_to','code_show_on_thank_you','code_send_in_email','code_label','meta_description',
+        'voucher_offers_enabled','voucher_message','voucher_show_on_thank_you','voucher_html','one_email_only']
+      const bools = ['show_progress','terms_enabled','send_email','randomize_questions','enable_mascot','enable_speech','code_generation_enabled','code_show_on_thank_you','code_send_in_email','voucher_offers_enabled','voucher_show_on_thank_you','one_email_only']
       const nums = ['time_per_question','questions_per_session','speech_rate','speech_pitch','idle_overlay_time']
       for (const f of fields) {
         let v = settings[f]
@@ -1160,6 +1166,7 @@ const [nameInput,     setNameInput]     = useState('')
         else if (nums.includes(f) && v !== null) v = Number(v)
         fd.append(f, v ?? '')
       }
+      if (Array.isArray(settings.voucher_items)) fd.append('voucher_items', JSON.stringify(settings.voucher_items))
       if (settings._bgImageFile)    fd.append('bg_image',           settings._bgImageFile)
       else if (settings.bg_image_url !== undefined) fd.append('bg_image_url',     settings.bg_image_url)
       if (settings._tyBgImageFile)  fd.append('thankyou_bg_image',  settings._tyBgImageFile)
@@ -2123,6 +2130,70 @@ const [nameInput,     setNameInput]     = useState('')
                   <div className="gb-empty" style={{ padding:'18px' }}>
                     <div style={{ color:'var(--gb-text3)', fontSize:12 }}>🔒 Code generation is currently disabled.</div>
                     <div style={{ color:'var(--gb-text3)', fontSize:12, marginTop:4 }}>Enable it above to configure a sequential code range and delivery options.</div>
+                  </div>
+                )}
+              </div>
+              <div className="gb-card" style={{ marginBottom:16, padding:16 }}>
+                <div className="gb-section-title">Play Restrictions</div>
+                <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:14, cursor:'pointer' }}>
+                  <input type="checkbox" checked={!!settings.one_email_only} onChange={e => setSettings({...settings, one_email_only: e.target.checked ? 1 : 0})} style={{ width:16, height:16 }} />
+                  Allow only one play per email
+                </label>
+                <p style={{ color:'var(--gb-text3)', fontSize:11, lineHeight:1.5, marginTop:6 }}>
+                  When enabled, the same email address can be used to play this quiz only once.
+                </p>
+              </div>
+              <div className="gb-card" style={{ marginBottom:16, padding:16 }}>
+                <div className="gb-section-title">🎟️ Voucher Offers</div>
+                <p style={{ color:'var(--gb-text2)', fontSize:12, marginBottom:14 }}>
+                  When enabled, a random voucher from the list is awarded to each player who completes the quiz, instead of a sequential code.
+                </p>
+                <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:14, cursor:'pointer', marginBottom:14 }}>
+                  <input type="checkbox" checked={!!settings.voucher_offers_enabled} onChange={e => setSettings({...settings, voucher_offers_enabled: e.target.checked ? 1 : 0})} style={{ width:16, height:16 }} />
+                  Enable voucher offers on quiz completion
+                </label>
+                {settings.voucher_offers_enabled ? (
+                  <>
+                      <div className="gb-fg" style={{ marginBottom:14 }}>
+                        <span className="gb-label">Vouchers & Probabilities</span>
+                        <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
+                          {(Array.isArray(settings.voucher_items) ? settings.voucher_items : (()=>{try{return JSON.parse(settings.voucher_items||'[]')}catch{return []}})()).map((v,i,arr)=>(
+                            <div key={i} style={{ display:'grid', gridTemplateColumns:'1fr 110px 34px', gap:8, alignItems:'center' }}>
+                              <input value={v.voucher||''} onChange={e=>{const next=[...arr]; next[i]={...next[i], voucher:e.target.value}; setSettings({...settings,voucher_items:next})}} placeholder="Voucher name/code" />
+                              <input type="number" min="0" max="100" step="0.01" value={v.probability??''} onChange={e=>{const next=[...arr]; next[i]={...next[i], probability:e.target.value===''?'':Number(e.target.value)}; setSettings({...settings,voucher_items:next})}} placeholder="Prob %" />
+                              <button className="gb-btn gb-btn-ghost gb-btn-sm" onClick={()=>{const next=arr.filter((_,idx)=>idx!==i); setSettings({...settings,voucher_items:next})}}>✕</button>
+                            </div>
+                          ))}
+                          <div>
+                            <button className="gb-btn gb-btn-ghost gb-btn-sm" onClick={()=>{const arr=Array.isArray(settings.voucher_items)?settings.voucher_items:(()=>{try{return JSON.parse(settings.voucher_items||'[]')}catch{return []}})(); setSettings({...settings,voucher_items:[...arr,{voucher:'',probability:0}]})}}>+ Add Voucher</button>
+                          </div>
+                        </div>
+                        <span style={{ fontSize:11, color:'var(--gb-text3)', marginTop:6, display:'block' }}>Set probability (%) per voucher. If all are 0/empty, selection is random.</span>
+                      </div>
+                    <div className="gb-fg" style={{ marginBottom:14 }}>
+                      <span className="gb-label">Reward message (shown to player)</span>
+                      <input
+                        value={settings.voucher_message || ''}
+                        onChange={e => setSettings({...settings, voucher_message: e.target.value})}
+                        placeholder="You have won {{voucher}}!"
+                        maxLength={200}
+                      />
+                      <span style={{ fontSize:11, color:'var(--gb-text3)', marginTop:2 }}>Use {'{{voucher}}'} to insert the awarded voucher.</span>
+                    </div>
+                    <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:14, cursor:'pointer', marginBottom:8 }}>
+                      <input type="checkbox" checked={!!settings.voucher_show_on_thank_you} onChange={e => setSettings({...settings, voucher_show_on_thank_you: e.target.checked ? 1 : 0})} style={{ width:16, height:16 }} />
+                      Show the voucher on the Thank You page
+                    </label>
+                    <div className="gb-fg" style={{ marginBottom:14 }}>
+                      <span className="gb-label">Voucher Design (HTML)</span>
+                      <textarea rows={6} value={settings.voucher_html || ''} onChange={e => setSettings({...settings, voucher_html: e.target.value})} placeholder="<div style='padding:20px;border:2px dashed #16a34a;border-radius:12px;text-align:center'><h2>You have won {{voucher}}!</h2></div>" style={{ resize:'vertical', fontFamily:'monospace', fontSize:13 }} />
+                      <span style={{ fontSize:11, color:'var(--gb-text3)', marginTop:2 }}>Design your own voucher. Placeholders: {'{{voucher}}'}, {'{{name}}'}, {'{{game_name}}'}, {'{{score}}'}, {'{{total}}'}.</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="gb-empty" style={{ padding:'18px' }}>
+                    <div style={{ color:'var(--gb-text3)', fontSize:12 }}>Voucher offers are currently disabled.</div>
+                    <div style={{ color:'var(--gb-text3)', fontSize:12, marginTop:4 }}>Enable it above to configure voucher rewards.</div>
                   </div>
                 )}
               </div>

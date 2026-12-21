@@ -818,7 +818,6 @@ export default function VocabularyGuess({ gameData, sessionToken, onComplete }) 
   const gameIdRef = useRef(gameData?.id);
   useEffect(() => { gameIdRef.current = gameData?.id }, [gameData]);
   const scoreRef = useRef(0);
-  useEffect(() => { scoreRef.current = score; }, [score]);
 
   /* Screen + core game state */
   const [screen, setScreen] = useState("home"); // home | playing | paused | levelComplete | gameOver | stats
@@ -830,6 +829,7 @@ export default function VocabularyGuess({ gameData, sessionToken, onComplete }) 
   const [wordsThisLevel, setWordsThisLevel] = useState(0);
   const [lives, setLives] = useState(3);
   const [score, setScore] = useState(0);
+  useEffect(() => { scoreRef.current = score; }, [score]);
   const [combo, setCombo] = useState(0);
   const [xp, setXp] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);

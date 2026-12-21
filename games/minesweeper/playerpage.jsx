@@ -721,7 +721,7 @@ const CSS = `
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(ellipse 800px 500px at 15% -5%, rgba(255,209,102,0.10), transparent 60%),
+    radial-gradient(ellipse 320px 200px at 15% -5%, rgba(255,209,102,0.05), transparent 60%),
     radial-gradient(ellipse 900px 650px at 105% 105%, rgba(192,132,252,0.20), transparent 60%),
     linear-gradient(160deg, var(--bg-mid), var(--bg-deep) 60%);
   font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -745,7 +745,7 @@ const CSS = `
   gap: 12px;
   padding: 2rem 0 1.5rem;
   background:
-    radial-gradient(ellipse 340px 160px at 28% 0%, rgba(255,255,255,0.10), transparent 55%),
+    radial-gradient(ellipse 220px 110px at 28% 0%, rgba(255,255,255,0.06), transparent 55%),
     linear-gradient(150deg, var(--velvet-1) 0%, var(--velvet-2) 48%, var(--velvet-3) 100%);
   border-radius: 26px;
   width: 100%;
@@ -760,6 +760,8 @@ const CSS = `
 
 .ms-panel::before {
   content: '';
+  z-index: 0;
+  pointer-events: none;
   position: absolute;
   top: -15px;
   left: 50%;
@@ -772,6 +774,7 @@ const CSS = `
 }
 .ms-panel::after {
   content: '';
+  z-index: 0;
   position: absolute;
   inset: 10px;
   border: 1px solid rgba(255, 209, 102, 0.14);
@@ -780,6 +783,8 @@ const CSS = `
 }
 
 .ms-menu {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -876,6 +881,8 @@ const CSS = `
 
 .ms-game-wrap {
   position: relative;
+  z-index: 1;
+  position: relative;
   flex-direction: column;
   align-items: center;
   gap: 14px;
@@ -969,7 +976,7 @@ const CSS = `
   touch-action: manipulation;
 }
 .ms-cell-closed {
-  background: radial-gradient(ellipse at 30% 20%, rgba(255,255,255,0.14), transparent 55%), linear-gradient(160deg, var(--cell-face-hi), var(--cell-face));
+  background: linear-gradient(160deg, var(--cell-face-hi), var(--cell-face));
   box-shadow: inset 1px 1px 0 rgba(255,255,255,0.08), inset -1px -1px 0 rgba(0,0,0,0.4), 0 0 0 1px rgba(255,209,102,0.06);
 }
 .ms-cell-open {
@@ -1112,6 +1119,7 @@ const CSS = `
 }
 
 @media (max-height: 700px) and (orientation: portrait) {
+  .ms-body { justify-content: flex-start; }
   .ms-panel { padding-top: 1rem; }
 }
 

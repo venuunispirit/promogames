@@ -15,7 +15,7 @@ const MAZE_CSS = `
   --gold-lt:#FFE79A;  --gold:#FFC736;  --gold-dk:#E29B0A;
   --gray-lt:#EDF2F6;  --gray:#CBD6DF;  --gray-dk:#9FB0BE;
 }
-.maze-root{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:radial-gradient(circle at 12% 15%,rgba(255,255,255,0.4),transparent 38%),radial-gradient(circle at 88% 12%,rgba(255,255,255,0.3),transparent 34%),radial-gradient(circle at 90% 80%,rgba(255,255,255,0.22),transparent 40%),radial-gradient(circle at 8% 85%,rgba(255,255,255,0.25),transparent 40%),linear-gradient(180deg,var(--sky-1) 0%,var(--sky-2) 55%,var(--sky-3) 100%);font-family:'Nunito',system-ui,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;}
+.maze-root{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:radial-gradient(circle 180px at 12% 15%,rgba(255,255,255,0.18),transparent 70%),radial-gradient(circle 160px at 88% 12%,rgba(255,255,255,0.14),transparent 70%),linear-gradient(180deg,var(--sky-1) 0%,var(--sky-2) 55%,var(--sky-3) 100%);font-family:'Nunito',system-ui,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;}
 .maze-app{position:relative;width:100vw;height:100vh;height:100dvh;overflow:hidden;}
 .maze-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;}
 #hud-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:center;padding:14px 14px 0;z-index:20;pointer-events:none;}
@@ -53,9 +53,9 @@ const MAZE_CSS = `
 .g-mote{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffffff,#BFE9FF 55%,#2E9EF2);box-shadow:0 0 0 5px rgba(111,203,255,0.18),0 0 14px rgba(46,158,242,0.55);animation:gPulse 1.6s ease-in-out infinite;}
 @keyframes gPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
 .guide-text{font-size:11.5px;font-weight:700;color:var(--ink-soft);text-align:center;line-height:1.5;margin:0;}
-.overlay{position:absolute;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(30,60,90,0.45);opacity:0;pointer-events:none;transition:opacity .3s ease;}
+.overlay{position:absolute;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;overflow-y:auto;padding:12px;box-sizing:border-box;background:rgba(30,60,90,0.45);opacity:0;pointer-events:none;transition:opacity .3s ease;}
 .overlay.visible{opacity:1;pointer-events:auto;}
-.game-card{max-width:400px;width:calc(100% - 48px);transform:translateY(16px) scale(0.97);opacity:0;transition:transform .4s cubic-bezier(.2,.9,.25,1),opacity .35s ease;}
+.game-card{max-width:400px;width:calc(100% - 48px);margin:auto;max-height:calc(100dvh - 24px);overflow-y:auto;transform:translateY(16px) scale(0.97);opacity:0;transition:transform .4s cubic-bezier(.2,.9,.25,1),opacity .35s ease;}
 .overlay.visible .game-card{transform:translateY(0) scale(1);opacity:1;}
 .ribbon-wrap{display:flex;justify-content:center;margin-bottom:-2px;position:relative;z-index:2;}
 .ribbon{position:relative;font-family:'Baloo 2',sans-serif;font-weight:700;font-size:19px;color:#fff;letter-spacing:0.01em;padding:11px 34px;border-radius:12px 12px 4px 4px;background:linear-gradient(180deg,var(--purple-lt),var(--purple));border:3px solid rgba(255,255,255,0.4);box-shadow:0 5px 0 var(--purple-dk),0 8px 14px rgba(43,58,80,.3);text-shadow:0 2px 2px rgba(0,0,0,0.18);text-align:center;}
@@ -304,7 +304,7 @@ export default function MazePlayerPage({ gameData, sessionToken, onComplete }) {
       const loopFactor=clamp(cfg.loopBase+levelIndex*cfg.loopStep,cfg.loopMin,cfg.loopMax)
       let maze;let tries=0
       do{maze=generateMaze(cols,rows,loopFactor,cfg.shardDiv);tries++}while(tries<6&&bfsDistances(maze.grid,maze.start)[maze.exit.r][maze.exit.c]<Math.min(cols,rows))
-      Game.maze=maze;Game.playerCell=maze.start;Game.playerPos=cellCenter(maze.start);Game.camera.x=Game.playerPos.x;Game.camera.y=Game.playerPos.y;Game.trail=[];Game.particles=[];Game.moves=0;Game.crystalsCollected=0;Game.crystalsTotal=0;Game.animating=false;Game.hintGlow=null
+      Game.maze=maze;Game.playerCell=maze.start;Game.playerPos=cellCenter(maze.start);Game.camera.x=cols*CELL/2;Game.camera.y=rows*CELL/2;Game.trail=[];Game.particles=[];Game.moves=0;Game.crystalsCollected=0;Game.crystalsTotal=0;Game.animating=false;Game.hintGlow=null
       for(const row of maze.grid)for(const cell of row)if(cell.collectible)Game.crystalsTotal++
       if(!keepTime){Game.startTime=performance.now();Game.elapsed=0}
       Game.levelIndex=levelIndex
@@ -381,8 +381,13 @@ export default function MazePlayerPage({ gameData, sessionToken, onComplete }) {
     }
     function render(){
       const rect=canvas.getBoundingClientRect();ctx2d.setTransform(DPR,0,0,DPR,0,0);ctx2d.clearRect(0,0,rect.width,rect.height)
-      const targetX=Game.playerPos.x,targetY=Game.playerPos.y;Game.camera.x=lerp(Game.camera.x,targetX,0.14);Game.camera.y=lerp(Game.camera.y,targetY,0.14)
-      const targetZoom=Math.min(rect.width,rect.height)>700?1.15:0.95;Game.camera.zoom=lerp(Game.camera.zoom,targetZoom,0.05)
+      const fitZoom=Game.maze?Math.min((rect.width-24)/(Game.maze.cols*CELL),(rect.height-170)/(Game.maze.rows*CELL)):0.95
+      const targetZoom=Math.max(0.3,Math.min(Math.min(rect.width,rect.height)>700?1.15:0.95,fitZoom));Game.camera.zoom=lerp(Game.camera.zoom,targetZoom,0.05)
+      const boardW=Game.maze?Game.maze.cols*CELL:0,boardH=Game.maze?Game.maze.rows*CELL:0
+      const halfW=rect.width/(2*Game.camera.zoom),halfH=rect.height/(2*Game.camera.zoom)
+      const targetX=boardW<=halfW*2?boardW/2:Math.min(Math.max(Game.playerPos.x,halfW),boardW-halfW)
+      const targetY=boardH<=halfH*2?boardH/2:Math.min(Math.max(Game.playerPos.y,halfH),boardH-halfH)
+      Game.camera.x=lerp(Game.camera.x,targetX,0.14);Game.camera.y=lerp(Game.camera.y,targetY,0.14)
       let shakeX=0,shakeY=0;if(Game.shake>0.05){shakeX=(Math.random()-0.5)*Game.shake;shakeY=(Math.random()-0.5)*Game.shake;Game.shake*=0.82}else Game.shake=0
       ctx2d.save();ctx2d.translate(rect.width/2+shakeX,rect.height/2+shakeY);ctx2d.scale(Game.camera.zoom,Game.camera.zoom);ctx2d.translate(-Game.camera.x,-Game.camera.y)
       drawMaze();drawHintGlow();drawTrail();drawParticles();drawPlayer()

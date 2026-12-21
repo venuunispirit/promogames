@@ -390,9 +390,9 @@ export default function WordHuntGame() {
         }
         .ww-root *,.ww-root *::before,.ww-root *::after{box-sizing:border-box;}
         .ww-bg{position:absolute;inset:0;overflow:hidden;z-index:0;pointer-events:none;}
-        .ww-sun{position:absolute;top:-60px;left:-40px;width:220px;height:220px;border-radius:50%;
+        .ww-sun{position:absolute;top:-60px;left:-40px;width:140px;height:140px;opacity:.55;border-radius:50%;
           background:radial-gradient(circle,rgba(255,246,196,0.9),rgba(255,246,196,0) 70%);}
-        .ww-cloud{position:absolute;width:70px;height:26px;border-radius:50px;background:#fff;opacity:0.85;
+        .ww-cloud{position:absolute;width:70px;height:26px;border-radius:50px;background:#fff;opacity:0.5;
           box-shadow:18px -14px 0 -2px #fff,-16px -10px 0 -4px #fff,34px -4px 0 -6px #fff;
           animation:ww-drift linear infinite;}
         @keyframes ww-drift{from{transform:translateX(-10vw);}to{transform:translateX(110vw);}}
@@ -402,8 +402,8 @@ export default function WordHuntGame() {
         .ww-hill.front{bottom:-50px;height:120px;background:var(--hill-front);}
         @media (prefers-reduced-motion: reduce){ .ww-cloud{animation:none;} }
 
-        .ww-shell{position:relative;z-index:1;width:100%;max-width:460px;display:flex;flex-direction:column;height:100%;min-height:0;}
-        .ww-menu{text-align:center;padding-top:6vh;display:flex;flex-direction:column;}
+        .ww-shell{position:relative;z-index:1;width:100%;max-width:460px;display:flex;flex-direction:column;height:100%;min-height:0;overflow-y:auto;}
+        .ww-menu{text-align:center;padding-top:2vh;display:flex;flex-direction:column;}
         .ww-playing .ww-menu{flex:1;justify-content:center;padding-top:0;}
         .ww-btn{font-family:'Nunito',sans-serif;font-weight:800;border:none;cursor:pointer;border-radius:999px;
           transition:transform .1s ease, box-shadow .1s ease;}
@@ -429,14 +429,15 @@ export default function WordHuntGame() {
         .ww-3d-btn.secondary:active{box-shadow:0 2px 0 var(--cream-edge);}
 
         /* ---------- Menu ---------- */
-        .ww-menu{text-align:center;padding-top:6vh;}
+        .ww-menu{text-align:center;padding-top:2vh;}
         .ww-title{font-size:clamp(2.6rem,10vw,4rem);margin:0 0 2px;letter-spacing:1px;line-height:0.95;}
         .ww-menu-sub{color:var(--outline-soft);font-weight:800;margin:10px 0 30px;font-size:0.95rem;
           background:rgba(255,255,255,0.55);display:inline-block;padding:6px 16px;border-radius:999px;}
         .ww-panel{background:var(--cream);border:4px solid var(--outline);border-radius:26px;padding:22px;
           box-shadow:0 16px 0 rgba(90,58,30,0.18), 0 22px 40px -14px rgba(0,0,0,0.35); position:relative; overflow:hidden;}
-        .ww-panel::before{content:'';position:absolute;top:0;left:0;right:0;height:40%;
-          background:linear-gradient(180deg,rgba(255,255,255,0.55),rgba(255,255,255,0));pointer-events:none;}
+        .ww-panel::before{content:'';position:absolute;top:0;left:0;right:0;height:18%;z-index:0;
+          background:linear-gradient(180deg,rgba(255,255,255,0.18),rgba(255,255,255,0));pointer-events:none;}
+        .ww-panel>*{position:relative;z-index:1;}
         .ww-section-label{text-align:left;font-size:0.78rem;font-weight:900;text-transform:uppercase;letter-spacing:1px;
           color:var(--ink-soft);margin:0 0 10px;}
         .ww-cat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:22px;}

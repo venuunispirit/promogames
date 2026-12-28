@@ -9,6 +9,7 @@ import axios from 'axios'
 import PlayerAuthModal from '../components/PlayerAuthModal'
 import ShareMenu from '../components/ShareMenu'
 import { attachPromoCoinCapture } from '../lib/promocoins'
+import sharedApi from '../api'
 import { quizCompletionModalEnabled, quizShouldSkipGuestAuth, quizSubmitRedirect, QuizThankYouCloseButton, QuizThankYouVoucher } from '@games/quiz/thankyou.jsx'
 
 // True when the player page runs inside the arcade game popup (iframe).
@@ -69,12 +70,961 @@ const TicTacToeMultiplayerPlayerPage = lazy(() => import('@games/tictactoemulti/
 const ChessPlayerPage = lazy(() => import('@games/chess/playerpage.jsx'))
 const CandyBlastPlayerPage = lazy(() => import('@games/candyblast/playerpage.jsx'))
 const QuizPlayerPage = lazy(() => import('@games/quiz/playerpage.jsx'))
+const BlockBlasterPlayerPage = lazy(() => import('@games/blockblaster/playerpage.jsx'))
+const SpotRegPlayerPage = lazy(() => import('@games/spotreg/playerpage.jsx'))
 
 import screwPlayerHtml from '@games/screw/ScrewPlayerPage.html?raw'
 import towerPlayerHtml from '@games/tower/TowerPlayerPage.html?raw'
 
 
 const api = axios.create({ baseURL: '/api' })
+
+/* The Arrow Escape OG player references a bare `api` identifier without
+   importing it; exposing the shared instance keeps that component from
+   crashing on mount (its levels fetch then runs through the synthetic
+   shim or the real backend, as appropriate). */
+if (typeof window !== 'undefined' && !window.api) window.api = sharedApi
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   Frontend synthetic fallback for the 48 arcade tiles.
+
+   The live API only has backend rows for some games; opening any other
+   tile used to land on "Game not found". When /api/play/:slug 404s (or
+   the network is down) and the slug is one of the known 48 keys, we
+   synthesize the same gameData shape the backend would return —
+   sensible settings plus questions/words/tiles/segments/songs where a
+   game needs content — and render the direct OG player component.
+
+   Session/coin rules:
+   - Real backend game: untouched existing flow (profile, session
+     start, server-graded answers, backend-confirmed PromoCoins).
+   - Synthetic game: NO backend session is attempted. A local shim
+     answers the OG players' session endpoints in-memory (start /
+     answer grading / spin / crossword grading / complete /
+     record-score / maze + arrow levels / space payload) so every OG
+     component plays end-to-end for guests and logged-in players alike.
+   - Synthetic completion posts the pg:promocoins:reward message so the
+     arcade coin animation + guest-reminder flow works, but it carries
+     no balance fields and pc_reward.rewarded stays false in shim
+     responses — no backend credit is ever faked.
+   ══════════════════════════════════════════════════════════════════════ */
+
+const SYNTHETIC_NAMES = {
+  flappy: 'Flappy Bird', tetris: 'Tetris Blocks', snake: 'Snake', '2048': '2048',
+  bubbleshooter: 'Bubble Shooter', quiz: 'Quiz Battle', memory: 'Memory Match',
+  minesweeper: 'Minesweeper', spin: 'Spin & Win', ludo: 'Ludo', carrom: 'Carrom',
+  chess: 'Chess', snakeandladder: 'Snakes & Ladders', candyblast: 'Candy Blast',
+  blockblaster: 'Block Blaster', classicmaze: 'Classic Maze', bowling: 'Bowling',
+  connect4: 'Connect 4', sudoku: 'Sudoku', tictactoe: 'Tic Tac Toe',
+  whackamole: 'Whack-a-Mole', wordscramble: 'Word Scramble', math: 'Math Challenge',
+  breakout: 'Breakout', arrowescape: 'Arrow Escape', bejeweled: 'Bejeweled',
+  bounce: 'Bounce', carlaunch: 'Car Launch', catch: 'Catch It', crossword: 'Crossword',
+  hanoi: 'Tower of Hanoi', jigsaw: 'Jigsaw', nagaraja: 'Nagaraja', pouring: 'Water Sort',
+  reaction: 'Reaction Test', rps: 'Rock Paper Scissors', screw: 'Screw Puzzle',
+  simon: 'Simon Says', soundify: 'Soundify', space: 'Space Shooter',
+  spotreg: 'Spot Registration', stack: 'Stack Tower', stickmaze: 'Stick Maze',
+  stressbuster: 'Stress Buster', tictactoemulti: 'Tic Tac Toe Multi',
+  tower: 'Tower Builder', typer: 'Speed Typer', wordsearch: 'Word Search',
+}
+
+const SYNTHETIC_ALIASES = {
+  flappybird: 'flappy', tetrisblocks: 'tetris', quizbattle: 'quiz',
+  memorymatch: 'memory', spinwin: 'spin', spinandwin: 'spin',
+  snakesandladders: 'snakeandladder', snakeandladder: 'snakeandladder',
+  maze: 'classicmaze', frustration: 'stressbuster',
+  tictactoemultiplayer: 'tictactoemulti', spotregistration: 'spotreg',
+  towerdefense: 'tower', towerbuilder: 'tower', speedtyper: 'typer',
+  catchit: 'catch', mathchallenge: 'math', connectfour: 'connect4',
+}
+
+function resolveSyntheticKey(gameName) {
+  const norm = String(gameName || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (SYNTHETIC_NAMES[norm]) return norm
+  return SYNTHETIC_ALIASES[norm] || null
+}
+
+/* Backend category for a tile key (phase names in this file follow the
+   backend category, e.g. tictactoemultiplayer). */
+function syntheticCategory(key) {
+  if (key === 'tictactoemulti') return 'tictactoemultiplayer'
+  if (key === 'spotreg') return 'spotregistration'
+  return key
+}
+
+function phaseForCategory(category, questions) {
+  if (category === 'quiz' && questions && questions.length) return 'playing'
+  if (category === 'tictactoemulti') return 'tictactoemultiplayer'
+  if (category === 'frustration') return 'stressbuster'
+  if (category === 'maze') return 'classicmaze'
+  if (category === 'carrom') return 'Carrom'
+  return category
+}
+
+/* Games whose OG component emits no completion signal PlayerPage can
+   observe (self-contained boards, demo wrappers, standalone HTML, or
+   record-score-only with a possible zero score). Synthetic rounds of
+   these get a small Finish pill so completion still reaches the
+   arcade reminder / coin-animation flow. */
+const SYNTHETIC_FINISH_PILL = new Set([
+  'carrom', 'connect4', 'minesweeper', 'rps', 'sudoku', 'wordsearch',
+  'snakeandladder', 'snake', 'nagaraja', 'screw', 'tower',
+  'flappy', 'math', 'pouring', 'tetris', 'wordscramble',
+])
+
+function syntheticSettings(key, name) {
+  const base = {
+    heading_1: name,
+    heading_2: 'Quick round — finish the goal to complete.',
+    heading_1_color: '#ffffff',
+    heading_2_color: 'rgba(255,255,255,0.72)',
+    description_text: '',
+    primary_color: '#9210f6',
+    bg_color: '#120822',
+    font_family: 'DM Sans',
+    show_timer: 0,
+    time_limit_seconds: 0,
+    intro_text: '',
+    outro_text: 'Congratulations!',
+    outro_text_color: '#1a1a2e',
+    thankyou_subtitle: 'Thanks for playing!',
+    start_button_text: 'Start Game',
+    submit_button_text: 'Submit & Explore',
+    continue_button_text: 'Continue',
+  }
+  const perGame = {
+    '2048': { grid_size: 4, target_number: 256, bg_color: '#faf8ef', primary_color: '#8f7a66', heading_1_color: '#776e65', heading_2_color: '#776e65' },
+    arrowescape: { grid_rows: 8, grid_cols: 8, difficulty: 'medium', bg_color: '#0f172a', primary_color: '#f59e0b' },
+    bejeweled: { grid_size: 8, match_score: 10, chain_score_multiplier: 2 },
+    blockblaster: { target_score: 200, grid_size: 8 },
+    bounce: { primary_color: '#e53935', bg_color: '#f5f5f5', ball_color: '#e53935', ball_size: 24, gravity: 0.5, jump_force: -12 },
+    bowling: { frames: 5, pins: 10, difficulty: 'medium', bg_color: '#0f172a', primary_color: '#f59e0b' },
+    breakout: { brick_rows: 5, brick_cols: 8, ball_speed: 3, paddle_width: 120, lives: 3, bg_color: '#0f172a', primary_color: '#f43f5e' },
+    bubbleshooter: { grid_rows: 8, grid_cols: 8, num_colors: 5, difficulty: 'medium', bg_color: '#0f172a', primary_color: '#06b6d4' },
+    candyblast: { grid_size: 8, candy_types: 6, match_score: 10, combo_multiplier: 40, special_spawn_rate: 0.17 },
+    carlaunch: { car_year: 2024, weight_kg: 1500, drivetrain: 'RWD', transmission_type: 'Automatic', gears: 8, default_color: '#ef4444', bg_color: '#0f172a', primary_color: '#ef4444' },
+    carrom: { bg_color: '#0f172a', primary_color: '#6366f1' },
+    catch: { spawn_rate: 900, fall_speed: 2, max_misses: 3, time_limit_seconds: 0, item_type: 'emoji', basket_color: '#8B5CF6', bg_color: '#f8f8ff', primary_color: '#8B5CF6', heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+    chess: { difficulty: 'medium', time_control: 600, board_theme: 'classic', primary_color: '#6366f1', bg_color: '#0f172a', show_coordinates: 1, piece_style: 'standard', sound_enabled: 1 },
+    classicmaze: { total_levels: 5, grid_size_min: 5, grid_size_max: 9, collectible_count: 3, collectible_label: '★', bg_color: '#0f172a', primary_color: '#6366f1', wall_color: '#64748b', path_color: '#ffffff' },
+    connect4: { board_rows: 6, board_cols: 7, win_count: 4, player_color: '#ef4444', ai_color: '#fbbf24', board_color: '#3b82f6', difficulty: 'medium', bg_color: '#0f172a', primary_color: '#3b82f6' },
+    crossword: { grid_rows: 7, grid_cols: 7, cell_size: 40, allow_hints: 1, bg_color: '#f8f8ff', primary_color: '#7c6ff7', heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+    flappy: { gravity: 0.5, flap_strength: -8, pipe_speed: 3, pipe_gap: 150, pipe_width: 60, bird_color: '#f59e0b', pipe_color: '#22c55e', ground_color: '#8B4513', sky_color: '#87CEEB', bg_color: '#87CEEB', primary_color: '#f59e0b' },
+    hanoi: { disks: 3, difficulty: 'medium', bg_color: '#0f172a', primary_color: '#6366f1' },
+    jigsaw: { grid_cols: 3, grid_rows: 3, allow_difficulty_selection: 0, puzzle_image_url: '/approved-thumbnails/jigsaw.jpg', bg_color: '#1a2a3a', primary_color: '#2ecfb8' },
+    ludo: { bg_color: '#0f172a', primary_color: '#6366f1' },
+    math: { total_levels: 20, questions_per_level: 5, operations: '+,-,×', number_range_start: 1, number_range_end: 50, allow_negative: 0, time_per_question: 0, pass_threshold: 3, bg_color: '#f0fdf4', primary_color: '#22c55e', heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+    memory: { grid_cols: 4, grid_rows: 3, card_shape: 'square', bg_color: '#f8f8ff', primary_color: '#6366f1', heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+    minesweeper: { grid_rows: 9, grid_cols: 9, mines: 10, difficulty: 'medium', bg_color: '#0f172a', primary_color: '#22c55e' },
+    nagaraja: { speed: 5, snake_color: '#22c55e', ai_snake_count: 4, bg_color: '#0f172a', primary_color: '#22c55e' },
+    pouring: { target_ml: 50, tolerance_ml: 5, max_ml: 200, pour_speed: 1, viscosity: 1, water_color: '#4da6ff', allow_retries: 1, max_retries: 3, bg_color: '#f0f4ff', primary_color: '#6366f1', heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+    quiz: { primary_color: '#6366f1', bg_color: '#ffffff', show_progress: 1, time_per_question: 0, questions_per_session: 5, randomize_questions: 0, heading_1: 'Quiz Battle', heading_2: 'Answer 5 questions. Every correct answer adds to your score.', heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+    reaction: { rounds: 3, color_change_delay: 2000, target_color: '#22c55e', bg_color: '#0f172a', primary_color: '#ef4444' },
+    rps: { rounds: 5, difficulty: 'medium', bg_color: '#0f172a', primary_color: '#ef4444' },
+    screw: { board_rows: 6, board_cols: 6, difficulty: 'medium', bg_color: '#140c06', primary_color: '#8B4513' },
+    simon: { num_rounds: 6, num_colors: 4, speed: 'medium', color_1: '#ef4444', color_2: '#3b82f6', color_3: '#22c55e', color_4: '#f59e0b', bg_color: '#1a1a2e', primary_color: '#6366f1' },
+    snake: { board_width: 20, board_height: 20, speed: 5, snake_color: '#22c55e', food_color: '#ef4444', wall_mode: 'wall', bg_color: '#0f172a', primary_color: '#22c55e' },
+    snakeandladder: { bg_color: '#0f172a', primary_color: '#6366f1' },
+    soundify: { bg_color: '#1a1a2e', primary_color: '#8b5cf6', time_per_question: 30, max_sound_replays: 1, heading_1: 'Soundify', heading_2: 'Listen to each clip and pick the correct answer.' },
+    space: { primary_color: '#3b82f6', secondary_color: '#1e40af', accent_color: '#fbbf24', bg_color: '#0f172a', star_density: 50, enemy_speed: 2, player_speed: 4, laser_speed: 6 },
+    spin: { spin_mode: 'once', wheel_bg_color: '#FFFFFF', pointer_color: '#EF4444', center_color: '#1F2937', center_label: 'SPIN', bg_color: '#F8F8FF', primary_color: '#7C6FF7', heading_1_color: '#1a1a2e', heading_2_color: '#666666', heading_1: 'Spin & Win', heading_2: 'Tap Spin and let the wheel decide.' },
+    stack: { block_width: 200, block_height: 30, base_speed: 3, speed_increase: 0.15, block_color: '#6366f1', block_color_2: '#4f46e5', bg_color: '#0f172a', primary_color: '#6366f1' },
+    stickmaze: { total_levels: 5, grid_size_min: 5, grid_size_max: 9, collectible_count: 3, collectible_label: '★', bg_color: '#0f172a', primary_color: '#6366f1', wall_color: '#64748b', path_color: '#ffffff' },
+    stressbuster: { bg_color: '#f4f6fb', primary_color: '#9333ea', target_count: 25, time_limit: 0, click_limit: 26, cat_health: 25, heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+    sudoku: { difficulty: 'easy', grid_size: 9, bg_color: '#0f172a', primary_color: '#3b82f6' },
+    tetris: { grid_width: 10, grid_height: 20, level_speed_mult: 0.85, starting_level: 1, bg_color: '#1a1a2e', primary_color: '#6366f1' },
+    tictactoe: { board_size: '3', difficulty: 'easy', enable_board_selection: 1, enable_level_selection: 1, bg_color: '#1e293b', primary_color: '#6366f1', board_cell_color: '#ffffff' },
+    tictactoemulti: { bg_color: '#0f172a', primary_color: '#6366f1' },
+    tower: { target_score: 1000, bg_color: '#f95240', primary_color: '#ff735c' },
+    typer: { fall_speed: 2, max_simultaneous: 2, difficulty_mode: 'easy', time_limit_seconds: 60, max_misses: 5, target_words: 5, bg_color: '#0f172a', primary_color: '#6366f1' },
+    whackamole: { grid_size: 3, mole_count: 3, mole_time_ms: 1000, game_duration_sec: 30, difficulty: 'medium', bg_color: '#0f172a', primary_color: '#f59e0b' },
+    wordscramble: { rounds: 5, time_per_word: 30, difficulty: 'easy', bg_color: '#0f172a', primary_color: '#8b5cf6' },
+    wordsearch: { grid_rows: 12, grid_cols: 12, allow_hints: 1, bg_color: '#f8f8ff', primary_color: '#6366f1', heading_1_color: '#1a1a2e', heading_2_color: '#666666' },
+  }
+  return { ...base, ...(perGame[key] || {}) }
+}
+
+function syntheticQuiz() {
+  const bank = [
+    ['Which planet is known as the Red Planet?', ['Venus', 'Mars', 'Jupiter', 'Saturn'], 1],
+    ['How many sides does a hexagon have?', ['Five', 'Six', 'Seven', 'Eight'], 1],
+    ['What is 15 + 27?', ['32', '42', '52', '41'], 1],
+    ['Which animal is known as the king of the jungle?', ['Tiger', 'Elephant', 'Lion', 'Leopard'], 2],
+    ['How many minutes are there in 2 hours?', ['90', '100', '120', '140'], 2],
+  ]
+  const answerKey = {}
+  const questions = bank.map(([text, options, correctIdx], qi) => {
+    const id = 9001 + qi
+    const opts = options.map((option_text, oi) => ({ id: id * 10 + oi, option_text }))
+    answerKey[id] = opts[correctIdx].id
+    return { id, question_text: text, question_type: 'right_wrong', question_order: qi + 1, options: opts }
+  })
+  return { questions, answerKey }
+}
+
+function syntheticCrossword() {
+  /* word_text is masked like the backend payload; the real answers
+     live only in the shim secrets used for grading. */
+  const defs = [
+    { id: 9101, answer: 'PROMO', clue_text: 'Short form of promotion', direction: 'across', start_row: 0, start_col: 0 },
+    { id: 9102, answer: 'PLAY', clue_text: 'What you do in a game', direction: 'down', start_row: 0, start_col: 0 },
+    { id: 9103, answer: 'COIN', clue_text: 'Promo ___ you earn by playing', direction: 'across', start_row: 4, start_col: 1 },
+    { id: 9104, answer: 'WIN', clue_text: 'Beat the game and you ___', direction: 'down', start_row: 2, start_col: 4 },
+    { id: 9105, answer: 'STAR', clue_text: 'It shines in the night sky', direction: 'across', start_row: 6, start_col: 0 },
+    { id: 9106, answer: 'GAME', clue_text: 'You are playing one right now', direction: 'down', start_row: 1, start_col: 6 },
+  ]
+  const answerKey = {}
+  const words = defs.map(d => {
+    answerKey[d.id] = d.answer
+    return {
+      id: d.id, word_text: '#'.repeat(d.answer.length), word_length: d.answer.length,
+      clue_text: d.clue_text, direction: d.direction, start_row: d.start_row, start_col: d.start_col,
+    }
+  })
+  return { words, answerKey }
+}
+
+function makeSyntheticGame(key) {
+  const name = SYNTHETIC_NAMES[key]
+  const secrets = { totalScoreable: 0 }
+  const game = {
+    id: `pg-${key}`,
+    name,
+    slug: key,
+    category: syntheticCategory(key),
+    game_type: 'promogames',
+    synthetic: true,
+    description: '',
+    redirect_url: null,
+    client_slug: '',
+    company_name: 'PromoGames',
+    force_login: false,
+    high_score: 0,
+    settings: syntheticSettings(key, name),
+    questions: [],
+    words: [],
+    tiles: [],
+    segments: [],
+    songs: [],
+    formFields: [],
+    soundMap: {},
+  }
+
+  if (key === 'quiz') {
+    const { questions, answerKey } = syntheticQuiz()
+    game.questions = questions
+    secrets.quizAnswers = answerKey
+    secrets.totalScoreable = questions.length
+  }
+  if (key === 'crossword') {
+    const { words, answerKey } = syntheticCrossword()
+    game.words = words
+    secrets.crosswordAnswers = answerKey
+    secrets.totalScoreable = words.length
+  }
+  if (key === 'memory') {
+    const faces = ['quiz', 'spin', 'ludo', 'chess', 'snake', 'tetris']
+    game.tiles = faces.flatMap((face, i) => [0, 1].map(copy => ({
+      id: 9200 + i * 2 + copy,
+      pair_id: i + 1,
+      image_url: `/approved-thumbnails/${face}.jpg`,
+    })))
+    secrets.totalScoreable = faces.length
+  }
+  if (key === 'spin') {
+    const defs = [
+      ['10 PromoCoins', '#7C6FF7', 'prize'],
+      ['Try Again', '#334155', 'lose'],
+      ['25 PromoCoins', '#F59E0B', 'prize'],
+      ['Better Luck', '#475569', 'lose'],
+      ['50 PromoCoins', '#22C55E', 'prize'],
+      ['Try Again', '#334155', 'lose'],
+      ['100 PromoCoins', '#EF4444', 'prize'],
+      ['So Close', '#475569', 'lose'],
+    ]
+    game.segments = defs.map(([label, bg_color], i) => ({
+      id: 9301 + i, label, bg_color, text_color: '#ffffff', segment_order: i + 1,
+    }))
+    secrets.spinTypes = Object.fromEntries(defs.map(([, , type], i) => [9301 + i, type]))
+    secrets.totalScoreable = 1
+  }
+  if (key === 'soundify') {
+    const defs = [
+      { song_url: '/flappy-bg-music.mp3', options: ['Flappy Bird theme', 'Tetris theme', 'Retro arcade loop', 'Move sound'], correct: 1 },
+      { song_url: '/tetris-bg-music.mp3', options: ['Flappy Bird theme', 'Tetris theme', 'Retro arcade loop', 'Move sound'], correct: 2 },
+      { song_url: '/music/viacheslavstarostin-retro-arcade-game-music-408074.mp3', options: ['Flappy Bird theme', 'Tetris theme', 'Retro arcade loop', 'Move sound'], correct: 3 },
+      { song_url: '/move-sound.mp3', options: ['Flappy Bird theme', 'Tetris theme', 'Retro arcade loop', 'Move sound'], correct: 4 },
+      { song_url: '/flappy-bg-music.mp3', options: ['Tetris theme', 'Move sound', 'Flappy Bird theme', 'Retro arcade loop'], correct: 3 },
+    ]
+    game.songs = defs.map((d, i) => ({
+      id: 9401 + i,
+      song_url: d.song_url,
+      option_1: d.options[0], option_2: d.options[1], option_3: d.options[2], option_4: d.options[3],
+    }))
+    secrets.soundifyAnswers = Object.fromEntries(defs.map((d, i) => [9401 + i, d.correct]))
+    secrets.totalScoreable = defs.length
+  }
+  if (key === 'typer') {
+    game.words = ['PROMO', 'GAMES', 'WINNER', 'ARCADE', 'COINS', 'PLAYER', 'LEVEL', 'BONUS']
+      .map((word_text, i) => ({ id: 9501 + i, word_text, difficulty: 'easy' }))
+  }
+  if (key === 'wordsearch' || key === 'wordscramble') {
+    game.words = ['PROMO', 'GAMES', 'COIN', 'PLAY', 'WIN']
+      .map((word_text, i) => ({ id: 9601 + i, word_text }))
+  }
+
+  return { game, secrets }
+}
+
+/* Post the shell reward message exactly once per synthetic round.
+   No balance fields: the wallet animation runs, the backend balance
+   is untouched, and ArcadePage counts the finished game / shows the
+   guest reminder from this signal. */
+function emitSyntheticReward(ctx) {
+  if (!ctx || ctx.rewarded) return
+  ctx.rewarded = true
+  try {
+    window.parent?.postMessage({
+      type: 'pg:promocoins:reward',
+      rewarded: true,
+      reward: 10,
+      synthetic: true,
+      sessionId: ctx.runId,
+      transactionId: ctx.runId,
+    }, '*')
+  } catch { /* standalone page: no shell to notify */ }
+}
+
+function syntheticMaze(level) {
+  const size = Math.min(5 + Math.max(0, (Number(level) || 1) - 1), 9)
+  const cells = Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => ({ n: true, s: true, e: true, w: true, visited: false })))
+  const stack = [[0, 0]]
+  cells[0][0].visited = true
+  const dirs = [
+    { dr: -1, dc: 0, wall: 'n', opp: 's' }, { dr: 1, dc: 0, wall: 's', opp: 'n' },
+    { dr: 0, dc: 1, wall: 'e', opp: 'w' }, { dr: 0, dc: -1, wall: 'w', opp: 'e' },
+  ]
+  while (stack.length) {
+    const [r, c] = stack[stack.length - 1]
+    const options = dirs.filter(d => {
+      const nr = r + d.dr
+      const nc = c + d.dc
+      return nr >= 0 && nr < size && nc >= 0 && nc < size && !cells[nr][nc].visited
+    })
+    if (!options.length) { stack.pop(); continue }
+    const d = options[Math.floor(Math.random() * options.length)]
+    const nr = r + d.dr
+    const nc = c + d.dc
+    cells[r][c][d.wall] = false
+    cells[nr][nc][d.opp] = false
+    cells[nr][nc].visited = true
+    stack.push([nr, nc])
+  }
+  const collectibles = []
+  const used = new Set(['0,0', `${size - 1},${size - 1}`])
+  while (collectibles.length < 3) {
+    const r = Math.floor(Math.random() * size)
+    const c = Math.floor(Math.random() * size)
+    if (used.has(`${r},${c}`)) continue
+    used.add(`${r},${c}`)
+    collectibles.push({ r, c })
+  }
+  return {
+    success: true,
+    size,
+    maze: cells.map(row => row.map(({ n, s, e, w }) => ({ n, s, e, w }))),
+    collectibles,
+  }
+}
+
+function syntheticArrowLevels() {
+  /* dir: 2 right, 3 down, 4 left, 5 up. Arrows start pointing the
+     wrong way on purpose — tap to rotate, then launch. */
+  return {
+    success: true,
+    levels: [
+      {
+        id: 1, grid_rows: 8, grid_cols: 8,
+        walls: JSON.stringify([[3, 3], [4, 3], [3, 4]]),
+        arrows: JSON.stringify([{ r: 1, c: 1, dir: 3 }, { r: 6, c: 1, dir: 5 }]),
+        exits: JSON.stringify([[1, 7], [6, 7]]),
+      },
+      {
+        id: 2, grid_rows: 8, grid_cols: 8,
+        walls: JSON.stringify([[0, 4], [2, 4], [5, 4], [7, 4]]),
+        arrows: JSON.stringify([{ r: 1, c: 1, dir: 3 }, { r: 4, c: 1, dir: 5 }, { r: 6, c: 6, dir: 2 }]),
+        exits: JSON.stringify([[1, 7], [4, 7], [6, 0]]),
+      },
+      {
+        id: 3, grid_rows: 8, grid_cols: 8,
+        walls: JSON.stringify([[2, 2], [2, 5], [5, 2], [5, 5]]),
+        arrows: JSON.stringify([{ r: 0, c: 3, dir: 2 }, { r: 7, c: 4, dir: 4 }, { r: 3, c: 0, dir: 3 }]),
+        exits: JSON.stringify([[7, 3], [0, 4], [3, 7]]),
+      },
+    ],
+  }
+}
+
+function syntheticSpacePayload(ctx) {
+  return {
+    success: true,
+    game: { id: `pg-${ctx.key}`, name: 'Space Shooter', category: 'space', high_score: 0, soundMap: {} },
+    settings: syntheticSettings('space', 'Space Shooter'),
+    ships: [{ id: 1, name: 'Promo Fighter', color: '#38bdf8', is_default: 1 }],
+    weapons: [{ id: 1, name: 'Laser', is_default: 1 }],
+    enemies: [
+      { id: 1, type: 'small', color: '#fb7185', hp: 1, points_value: 10, attack_damage: 1, move_pattern: 'straight', shoot_pattern: 'none' },
+      { id: 2, type: 'medium', color: '#f59e0b', hp: 2, points_value: 20, attack_damage: 1, move_pattern: 'zigzag', shoot_pattern: 'none' },
+      { id: 3, type: 'large', color: '#c084fc', hp: 3, points_value: 30, attack_damage: 1, move_pattern: 'sine', shoot_pattern: 'none' },
+    ],
+    levels: [{ id: 1, level_name: 'Level 1', width: 420, height: 640, target_score: 150 }],
+  }
+}
+
+/* Answer one synthetic API call, or return null to let it hit the
+   network (chess online rooms, auth, leaderboard, ... stay real). */
+function syntheticApiResponse(ctx, method, rawPath, body) {
+  const path = String(rawPath || '').split('?')[0].replace(/^\/api(?=\/)/, '')
+  const secrets = ctx.secrets || {}
+  const complete = (score) => {
+    emitSyntheticReward(ctx)
+    return {
+      success: true,
+      session: {
+        score: Number(score) || 0,
+        total_scoreable: secrets.totalScoreable || 0,
+        completed: 1,
+      },
+      redirect_url: null,
+      /* Explicitly not a backend credit. */
+      pc_reward: { rewarded: false, reward: 0, reason: 'synthetic_frontend_fallback' },
+    }
+  }
+
+  if (method === 'POST' && path === '/play/session/start') {
+    return { success: true, session_token: ctx.token, session_id: 0 }
+  }
+  if (method === 'POST' && path === '/play/session/complete') {
+    const score = body && body.score != null ? body.score : ctx.correctCount
+    return complete(score)
+  }
+  if (method === 'POST' && path === '/play/record-score') {
+    emitSyntheticReward(ctx)
+    return { success: true, high_score: Number(body?.score) || 0, score_info: { is_new_best: false } }
+  }
+  if (method === 'POST' && path === '/play/session/answer') {
+    let isCorrect = false
+    if (body?.question_type === 'soundify') {
+      isCorrect = Number(body.option_id) === Number(secrets.soundifyAnswers?.[body.question_id])
+    } else if (secrets.quizAnswers && body?.question_id != null) {
+      isCorrect = Number(body.option_id) === Number(secrets.quizAnswers[body.question_id])
+    }
+    const answerId = `${body?.question_type || 'quiz'}:${body?.question_id}`
+    if (isCorrect && !ctx.answered.has(answerId)) {
+      ctx.answered.add(answerId)
+      ctx.correctCount += 1
+    }
+    return { success: true, is_correct: isCorrect }
+  }
+  if (method === 'POST' && path === '/play/session/spin') {
+    const ids = Object.keys(secrets.spinTypes || {})
+    if (!ids.length) return { success: false, message: 'No segments configured' }
+    const segmentId = Number(ids[Math.floor(Math.random() * ids.length)])
+    const type = secrets.spinTypes[segmentId]
+    return {
+      success: true,
+      segment_id: segmentId,
+      segment_type: type,
+      prize_description: type === 'prize' ? 'PromoCoins prize' : null,
+      coupon_code: null,
+      win_message: 'Congratulations! You won!',
+      lose_message: 'Better luck on your next spin!',
+    }
+  }
+  if (method === 'POST' && path === '/play/session/crossword-answer') {
+    const expected = secrets.crosswordAnswers?.[body?.crossword_word_id]
+    const isCorrect = !!expected
+      && String(body?.answer_text || '').trim().toUpperCase() === expected
+    if (isCorrect && !ctx.answered.has(`cw:${body.crossword_word_id}`)) {
+      ctx.answered.add(`cw:${body.crossword_word_id}`)
+      ctx.correctCount += 1
+    }
+    return { success: true, is_correct: isCorrect }
+  }
+  if (method === 'POST' && path === '/play/session/crossword-hint') {
+    const expected = secrets.crosswordAnswers?.[body?.crossword_word_id]
+    if (!expected) return { success: false }
+    if (body?.mode === 'word') return { success: true, word_text: expected }
+    const index = Math.max(0, Math.min(expected.length - 1, Number(body?.index) || 0))
+    return { success: true, letter: expected[index] }
+  }
+  if (method === 'POST' && /^\/play\/session\/[^/]+\/claim$/.test(path)) {
+    return { success: true, pc_awarded: false, score_info: null }
+  }
+  if (method === 'GET' && path === '/play/session/progress') {
+    return { success: true, progress: null }
+  }
+  if (method === 'GET' && /^\/arrowescape\/[^/]+\/play\/levels$/.test(path)) {
+    return syntheticArrowLevels()
+  }
+  if (method === 'GET' && /^\/classicmaze\/[^/]+\/progress$/.test(path)) {
+    return { success: true, progress: null }
+  }
+  if (method === 'GET' && /^\/classicmaze\/[^/]+\/generate$/.test(path)) {
+    const level = new URLSearchParams(String(rawPath).split('?')[1] || '').get('level')
+    return syntheticMaze(level)
+  }
+  if (method === 'POST' && /^\/classicmaze\/[^/]+\/progress$/.test(path)) {
+    if (body?.completed) emitSyntheticReward(ctx)
+    return { success: true, pc_reward: { rewarded: false, reward: 0, reason: 'synthetic_frontend_fallback' } }
+  }
+  if (method === 'GET' && /^\/stickmaze\/[^/]+\/progress$/.test(path)) {
+    return { success: true, progress: null }
+  }
+  if (method === 'POST' && /^\/stickmaze\/[^/]+\/progress$/.test(path)) {
+    if (body?.completed) emitSyntheticReward(ctx)
+    return { success: true, pc_reward: { rewarded: false, reward: 0, reason: 'synthetic_frontend_fallback' } }
+  }
+  if (method === 'GET' && /^\/space\//.test(path)) {
+    return syntheticSpacePayload(ctx)
+  }
+  return null
+}
+
+/* Install the in-memory session shim over fetch + both axios instances
+   (PlayerPage's own and the shared api the OG players import). Only
+   synthetic session endpoints are answered locally; everything else
+   delegates to the original transport untouched. */
+function installSyntheticShim(ctx) {
+  const originalFetch = window.fetch
+  window.fetch = async (input, init) => {
+    try {
+      const url = typeof input === 'string' ? input : input?.url || ''
+      const method = String(init?.method || input?.method || 'GET').toUpperCase()
+      let body = null
+      const rawBody = init?.body
+      if (typeof rawBody === 'string') {
+        try { body = JSON.parse(rawBody) } catch { body = null }
+      }
+      const path = url.startsWith('http') ? new URL(url).pathname + new URL(url).search : url
+      const data = syntheticApiResponse(ctx, method, path, body)
+      if (data) {
+        return new Response(JSON.stringify(data), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+    } catch { /* fall through to the real fetch */ }
+    return originalFetch(input, init)
+  }
+
+  const instances = [api, sharedApi]
+  const originalAdapters = instances.map(instance => instance.defaults.adapter)
+  instances.forEach((instance, i) => {
+    const original = originalAdapters[i]
+    const delegate = typeof original === 'function'
+      ? original
+      : axios.getAdapter(original)
+    instance.defaults.adapter = async (config) => {
+      const method = String(config.method || 'get').toUpperCase()
+      let body = null
+      if (typeof config.data === 'string') {
+        try { body = JSON.parse(config.data) } catch { body = null }
+      } else if (config.data && typeof config.data === 'object') {
+        body = config.data
+      }
+      const query = config.params
+        ? `?${new URLSearchParams(config.params).toString()}`
+        : ''
+      const data = syntheticApiResponse(ctx, method, `${config.url || ''}${query}`, body)
+      if (data) {
+        return { data, status: 200, statusText: 'OK', headers: {}, config }
+      }
+      return delegate(config)
+    }
+  })
+
+  return () => {
+    window.fetch = originalFetch
+    instances.forEach((instance, i) => { instance.defaults.adapter = originalAdapters[i] })
+  }
+}
+
+/* Synthetic Space Shooter.
+   The OG space player never selects a weapon (selectedWeapon is never
+   set), so it cannot leave its loading screen; until that component
+   is fixed, the synthetic tile renders this compact shooter matching
+   the arcade how-to: drag to move, auto-fire, blast 15 aliens.
+   Real backend space games still render the OG component. */
+function SyntheticSpaceShooter({ onComplete }) {
+  const canvasRef = useRef(null)
+  const [result, setResult] = useState(null)
+  const doneRef = useRef(false)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx2d = canvas.getContext('2d')
+    let raf = null
+    let last = performance.now()
+    let spawnAt = 0
+    const state = {
+      shipX: 0.5, bullets: [], enemies: [], stars: [],
+      kills: 0, lives: 3, invulnUntil: 0, over: false,
+    }
+    for (let i = 0; i < 70; i++) {
+      state.stars.push({ x: Math.random(), y: Math.random(), s: Math.random() * 1.8 + 0.4 })
+    }
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect()
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      canvas.width = Math.max(280, Math.round(rect.width * dpr))
+      canvas.height = Math.max(420, Math.round(rect.height * dpr))
+    }
+    resize()
+    window.addEventListener('resize', resize)
+
+    const finish = (won) => {
+      if (doneRef.current) return
+      doneRef.current = true
+      state.over = true
+      setResult({ won, kills: state.kills })
+      onComplete?.({ session: { score: state.kills, total_scoreable: 15 } })
+    }
+
+    const onPointer = (e) => {
+      const rect = canvas.getBoundingClientRect()
+      state.shipX = Math.max(0.06, Math.min(0.94, (e.clientX - rect.left) / rect.width))
+    }
+    canvas.addEventListener('pointermove', onPointer)
+    canvas.addEventListener('pointerdown', onPointer)
+    const onKey = (e) => {
+      if (e.key === 'ArrowLeft') state.shipX = Math.max(0.06, state.shipX - 0.06)
+      if (e.key === 'ArrowRight') state.shipX = Math.min(0.94, state.shipX + 0.06)
+    }
+    window.addEventListener('keydown', onKey)
+
+    let bulletAt = 0
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      const W = canvas.width
+      const H = canvas.height
+      const shipY = H - H * 0.1
+      const shipX = state.shipX * W
+
+      if (!state.over) {
+        if (now - bulletAt > 180) {
+          bulletAt = now
+          state.bullets.push({ x: shipX, y: shipY - 18 })
+        }
+        if (now - spawnAt > 750) {
+          spawnAt = now
+          state.enemies.push({
+            x: (0.08 + Math.random() * 0.84) * W,
+            y: -24,
+            r: 13 + Math.random() * 9,
+            speed: H * (0.09 + Math.random() * 0.07),
+            hue: ['#fb7185', '#f59e0b', '#c084fc'][Math.floor(Math.random() * 3)],
+          })
+        }
+        state.bullets = state.bullets.filter(b => b.y > -12)
+        state.bullets.forEach(b => { b.y -= H * 0.85 * dt })
+        state.enemies.forEach(en => { en.y += en.speed * dt })
+        for (const en of state.enemies) {
+          for (const b of state.bullets) {
+            if (!en.dead && Math.hypot(en.x - b.x, en.y - b.y) < en.r + 5) {
+              en.dead = true
+              b.y = -99
+              state.kills += 1
+            }
+          }
+          if (!en.dead && now > state.invulnUntil
+            && Math.hypot(en.x - shipX, en.y - shipY) < en.r + 16) {
+            en.dead = true
+            state.lives -= 1
+            state.invulnUntil = now + 1200
+          }
+          if (en.y > H + 30) en.dead = true
+        }
+        state.enemies = state.enemies.filter(en => !en.dead)
+        if (state.kills >= 15) finish(true)
+        else if (state.lives <= 0) finish(false)
+      }
+
+      ctx2d.fillStyle = '#070b1d'
+      ctx2d.fillRect(0, 0, W, H)
+      ctx2d.fillStyle = 'rgba(255,255,255,0.75)'
+      for (const star of state.stars) {
+        star.y += dt * 0.03
+        if (star.y > 1) star.y = 0
+        ctx2d.fillRect(star.x * W, star.y * H, star.s, star.s)
+      }
+      ctx2d.fillStyle = '#f5c842'
+      for (const b of state.bullets) ctx2d.fillRect(b.x - 2, b.y - 8, 4, 12)
+      for (const en of state.enemies) {
+        ctx2d.fillStyle = en.hue
+        ctx2d.beginPath()
+        ctx2d.moveTo(en.x, en.y + en.r)
+        ctx2d.lineTo(en.x - en.r, en.y - en.r * 0.7)
+        ctx2d.lineTo(en.x + en.r, en.y - en.r * 0.7)
+        ctx2d.closePath()
+        ctx2d.fill()
+        ctx2d.fillStyle = '#070b1d'
+        ctx2d.beginPath()
+        ctx2d.arc(en.x, en.y, en.r * 0.32, 0, Math.PI * 2)
+        ctx2d.fill()
+      }
+      const blink = now < state.invulnUntil && Math.floor(now / 120) % 2 === 0
+      if (!blink) {
+        ctx2d.fillStyle = '#38bdf8'
+        ctx2d.beginPath()
+        ctx2d.moveTo(shipX, shipY - 22)
+        ctx2d.lineTo(shipX - 18, shipY + 16)
+        ctx2d.lineTo(shipX, shipY + 7)
+        ctx2d.lineTo(shipX + 18, shipY + 16)
+        ctx2d.closePath()
+        ctx2d.fill()
+        ctx2d.fillStyle = '#f5c842'
+        ctx2d.beginPath()
+        ctx2d.arc(shipX, shipY - 2, 5, 0, Math.PI * 2)
+        ctx2d.fill()
+      }
+      ctx2d.fillStyle = '#ffffff'
+      ctx2d.font = `800 ${Math.max(14, W * 0.04)}px 'DM Sans', sans-serif`
+      ctx2d.textAlign = 'left'
+      ctx2d.fillText(`Blasted ${state.kills} / 15`, 16, 30)
+      ctx2d.textAlign = 'right'
+      ctx2d.fillText(`Lives ${Math.max(0, state.lives)}`, W - 16, 30)
+
+      raf = requestAnimationFrame(frame)
+    }
+    raf = requestAnimationFrame(frame)
+
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('keydown', onKey)
+      canvas.removeEventListener('pointermove', onPointer)
+      canvas.removeEventListener('pointerdown', onPointer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <div style={{
+      minHeight: '100dvh', width: '100%', overflowX: 'hidden', background: '#070b1d',
+      display: 'flex', flexDirection: 'column', alignItems: 'center',
+      fontFamily: "'DM Sans', sans-serif", color: '#fff', boxSizing: 'border-box',
+    }}>
+      <div style={{ width: '100%', maxWidth: 480, padding: '16px 16px 8px', boxSizing: 'border-box' }}>
+        <div style={{ fontSize: 22, fontWeight: 900 }}>Space Shooter</div>
+        <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.65)', marginTop: 4 }}>
+          Drag to move your ship — it fires automatically. Blast 15 aliens.
+        </div>
+      </div>
+      <div style={{ position: 'relative', width: 'min(100vw, 480px)', flex: 1, minHeight: 420 }}>
+        <canvas
+          ref={canvasRef}
+          style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
+          aria-label="Space Shooter game area"
+        />
+        {result && (
+          <div style={{
+            position: 'absolute', inset: 0, display: 'flex', alignItems: 'center',
+            justifyContent: 'center', background: 'rgba(5,2,12,0.72)', padding: 20,
+          }}>
+            <div style={{
+              width: '100%', maxWidth: 320, background: '#170b2e', borderRadius: 20,
+              border: '1px solid rgba(146,16,246,0.45)', padding: '26px 22px', textAlign: 'center',
+            }}>
+              <h2 style={{ margin: '0 0 8px', fontSize: 23, fontWeight: 900 }}>
+                {result.won ? 'Sector cleared' : 'Ship down'}
+              </h2>
+              <p style={{ margin: '0 0 18px', color: 'rgba(255,255,255,0.7)', fontSize: 14, lineHeight: 1.55 }}>
+                You blasted {result.kills} of 15 aliens.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    if (window.self !== window.top) {
+                      window.parent.postMessage({ type: 'pg:game-complete' }, '*')
+                      return
+                    }
+                  } catch { /* standalone: go to arcade */ }
+                  window.location.href = '/arcade'
+                }}
+                style={{
+                  width: '100%', border: 'none', borderRadius: 14, padding: '13px 18px',
+                  background: 'linear-gradient(135deg,#9210f6,#c040ff)', color: '#fff',
+                  fontSize: 15, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
+                }}
+              >
+                Finish
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+
+/* Synthetic Whack-a-Mole.
+   The OG whackamole player crashes on mount
+   (useRef(fn)() — "useRef(...) is not a function"), so the synthetic
+   tile renders this compact version matching the arcade how-to:
+   tap the mole every time it pops up, whack 15 to complete.
+   Real backend whackamole games still render the OG component. */
+function SyntheticWhackAMole({ onComplete }) {
+  const [mole, setMole] = useState(-1)
+  const [score, setScore] = useState(0)
+  const [timeLeft, setTimeLeft] = useState(30)
+  const [playing, setPlaying] = useState(false)
+  const [result, setResult] = useState(null)
+  const scoreRef = useRef(0)
+  const doneRef = useRef(false)
+
+  const finish = useCallback((won) => {
+    if (doneRef.current) return
+    doneRef.current = true
+    setPlaying(false)
+    setMole(-1)
+    setResult({ won, score: scoreRef.current })
+    onComplete?.({ session: { score: scoreRef.current, total_scoreable: 15 } })
+  }, [onComplete])
+
+  useEffect(() => {
+    if (!playing) return
+    const moleTimer = setInterval(() => {
+      setMole(prev => {
+        let next = Math.floor(Math.random() * 9)
+        if (next === prev) next = (next + 1 + Math.floor(Math.random() * 8)) % 9
+        return next
+      })
+    }, 750)
+    const clock = setInterval(() => {
+      setTimeLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(clock)
+          finish(scoreRef.current >= 15)
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => { clearInterval(moleTimer); clearInterval(clock) }
+  }, [playing, finish])
+
+  const start = () => {
+    doneRef.current = false
+    scoreRef.current = 0
+    setScore(0)
+    setTimeLeft(30)
+    setResult(null)
+    setMole(Math.floor(Math.random() * 9))
+    setPlaying(true)
+  }
+
+  const whack = (idx) => {
+    if (!playing || idx !== mole) return
+    scoreRef.current += 1
+    setScore(scoreRef.current)
+    setMole(-1)
+    if (scoreRef.current >= 15) finish(true)
+  }
+
+  return (
+    <div style={{
+      minHeight: '100dvh', width: '100%', overflowX: 'hidden', background: '#0f172a',
+      display: 'flex', flexDirection: 'column', alignItems: 'center',
+      fontFamily: "'DM Sans', sans-serif", color: '#fff', boxSizing: 'border-box',
+      padding: '20px 16px calc(20px + env(safe-area-inset-bottom))',
+    }}>
+      <div style={{ width: '100%', maxWidth: 420 }}>
+        <div style={{ fontSize: 24, fontWeight: 900 }}>Whack-a-Mole</div>
+        <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.65)', marginTop: 4 }}>
+          Tap the mole every time it pops up. Whack 15 to complete.
+        </div>
+        <div style={{ display: 'flex', gap: 10, margin: '16px 0' }}>
+          <div style={{ flex: 1, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '8px 12px', textAlign: 'center' }}>
+            <small style={{ display: 'block', fontSize: 9.5, fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.55)' }}>Whacked</small>
+            <b style={{ fontSize: 19 }}>{score} / 15</b>
+          </div>
+          <div style={{ flex: 1, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '8px 12px', textAlign: 'center' }}>
+            <small style={{ display: 'block', fontSize: 9.5, fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.55)' }}>Time</small>
+            <b style={{ fontSize: 19 }}>{timeLeft}s</b>
+          </div>
+        </div>
+        <div style={{
+          display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12,
+          width: 'min(94vw, 420px)', margin: '0 auto',
+        }}>
+          {Array.from({ length: 9 }, (_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              aria-label={idx === mole ? 'Whack the mole' : `Hole ${idx + 1}`}
+              onClick={() => whack(idx)}
+              style={{
+                aspectRatio: '1', borderRadius: '50%', border: '3px solid #334155',
+                background: idx === mole
+                  ? 'radial-gradient(circle at 50% 38%, #d6a05a 0 34%, #8B4513 35% 58%, #1a1a2e 59%)'
+                  : 'radial-gradient(circle at 50% 60%, #020617 0 52%, #1e293b 53%)',
+                cursor: playing ? 'pointer' : 'default', padding: 0, minWidth: 0,
+                transition: 'background 0.12s',
+              }}
+            />
+          ))}
+        </div>
+        {!playing && (
+          <div style={{ textAlign: 'center', marginTop: 22 }}>
+            {result && (
+              <p style={{ color: 'rgba(255,255,255,0.75)', fontSize: 14.5, margin: '0 0 14px' }}>
+                {result.won ? 'You whacked all 15 moles.' : `Time up — you whacked ${result.score} of 15.`}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={start}
+              style={{
+                border: 'none', borderRadius: 14, padding: '14px 34px', fontSize: 15.5,
+                fontWeight: 800, cursor: 'pointer', color: '#fff', fontFamily: 'inherit',
+                background: 'linear-gradient(135deg,#9210f6,#c040ff)',
+              }}
+            >
+              {result ? 'Play again' : 'Start Game'}
+            </button>
+            {result && (
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    if (window.self !== window.top) {
+                      window.parent.postMessage({ type: 'pg:game-complete' }, '*')
+                      return
+                    }
+                  } catch { /* standalone: go to arcade */ }
+                  window.location.href = '/arcade'
+                }}
+                style={{
+                  display: 'block', margin: '12px auto 0', border: '1.5px solid rgba(255,255,255,0.3)',
+                  borderRadius: 14, padding: '11px 30px', fontSize: 14, fontWeight: 700,
+                  cursor: 'pointer', color: '#fff', background: 'transparent', fontFamily: 'inherit',
+                }}
+              >
+                Finish
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
 
 // Persistent guest device identity — lets guests' high scores / best scores be
 // tracked across plays without forcing login. Stored once per browser.
@@ -404,6 +1354,15 @@ export default function PlayerPage() {
   const [playerProfile, setPlayerProfile] = useState(null)
   const [showContinueBtn, setShowContinueBtn] = useState(false)
   const continueTimerRef = useRef(null)
+  /* Synthetic fallback (no backend row for this arcade tile). */
+  const [syntheticKey, setSyntheticKey] = useState(null)
+  const syntheticRef = useRef(null)
+  const uninstallShimRef = useRef(null)
+  useEffect(() => () => {
+    if (uninstallShimRef.current) uninstallShimRef.current()
+    uninstallShimRef.current = null
+    syntheticRef.current = null
+  }, [])
 
   // Bridge backend-confirmed PromoCoins rewards to the shell wallet.
   // Captures both axios (api.js interceptor) and raw-fetch game completions
@@ -596,19 +1555,28 @@ export default function PlayerPage() {
 
     ;(async () => {
       let profile = null
-      if (storedToken && userData) {
-        try {
-          const r = await fetch('/api/pauth/me', { headers: { Authorization: `Bearer ${storedToken}` } })
-          const d = await r.json()
-          profile = d.success ? d.player : null
-        } catch {}
-      }
-      setPlayerProfile(profile)
-
       try {
+        // Arcade synthetic tile: backend may resolve the bare slug to a
+        // branded client game (e.g. /play/quiz) — force the direct
+        // frontend game instead of loading someone else's campaign.
+        if (searchParams.get('pgdirect') === '1' && resolveSyntheticKey(gameName)) {
+          const e = new Error('direct'); e.response = { status: 404 }; throw e
+        }
         const playUrl = companyName ? `/play/${gameName}/${companyName}` : `/play/${gameName}`
         const res = await api.get(playUrl)
         let g = res.data.game
+
+        /* A real backend game exists: only now attempt the existing
+           player session/profile. Synthetic fallback rounds below
+           never touch backend session or coin endpoints. */
+        if (storedToken && userData) {
+          try {
+            const r = await fetch('/api/pauth/me', { headers: { Authorization: `Bearer ${storedToken}` } })
+            const d = await r.json()
+            profile = d.success ? d.player : null
+          } catch {}
+        }
+        setPlayerProfile(profile)
         setGame(g)
 
         // ── Question pool: shuffle + per-session cutoff (mirrors games/quiz/logic.dart) ──
@@ -750,7 +1718,7 @@ export default function PlayerPage() {
             if (data?.already_played) { setPhase('already_played'); return }
             console.error('Session start error:', sessErr)
           }
-          setPhase(g.questions && g.questions.length ? 'playing' : g.category)
+          setPhase(phaseForCategory(g.category, g.questions))
           return
         }
         // Show the form; after submit the handler below transitions to the game.
@@ -761,6 +1729,30 @@ export default function PlayerPage() {
         return
 
       } catch (err) {
+        const status = err.response?.status
+        const key = resolveSyntheticKey(gameName)
+        if (key && (status === 404 || !err.response)) {
+          /* No backend row for this arcade tile: synthesize the game
+             frontend-only and render the direct OG player component.
+             Guests and logged-in players both play; no backend
+             session/coins are attempted for a synthetic round. */
+          const { game: g, secrets } = makeSyntheticGame(key)
+          const runId = `pg-synthetic-${key}-${Date.now()}`
+          const ctx = {
+            key, runId, token: runId, secrets,
+            rewarded: false, correctCount: 0, answered: new Set(),
+          }
+          syntheticRef.current = ctx
+          if (uninstallShimRef.current) uninstallShimRef.current()
+          uninstallShimRef.current = installSyntheticShim(ctx)
+          setSyntheticKey(key)
+          setGame(g)
+          setSessionToken(runId)
+          setQuestionPool(key === 'quiz' ? g.questions : [])
+          document.title = g.name
+          setPhase(phaseForCategory(g.category, g.questions))
+          return
+        }
         setErrorMsg(err.response?.data?.message || 'Game not found')
         setPhase('error')
       }
@@ -964,7 +1956,7 @@ export default function PlayerPage() {
       } else if (game.category === 'tower') {
         setPhase('tower')
       } else {
-        setPhase(game.intro_video ? 'intro' : 'playing')
+        setPhase(game.intro_video ? 'intro' : phaseForCategory(game.category, game.questions))
       }
     } catch (err) {
       const data = err.response?.data
@@ -1017,9 +2009,12 @@ export default function PlayerPage() {
   }, [game, playerProfile, stopAllSounds])
 
   const handleGameComplete = useCallback((data) => {
+    if (syntheticRef.current) emitSyntheticReward(syntheticRef.current)
     if (data?.session) {
       setScore(data.session.score || 0)
       setTotalScoreable(data.session.total_scoreable || 0)
+    } else if (data?.score != null) {
+      setScore(data.score || 0)
     }
     setRedirectUrl(data?.redirect_url || null)
     setRewardVoucher(data?.reward_voucher || data?.session?.reward_voucher || null)
@@ -1834,6 +2829,35 @@ const handleModalClose = () => {
   // downloads, instead of crashing on a missing lazy component.
   const gameFallback = <PageLoader primaryColor={primaryColor} />
 
+  /* Synthetic rounds whose OG component emits no observable completion
+     signal get a Finish pill: tapping it posts the reward message and
+     hands control back to the arcade shell (reminder + coin flow). */
+  const withSyntheticFinish = (node) => {
+    if (!syntheticKey || !SYNTHETIC_FINISH_PILL.has(syntheticKey)) return node
+    return (
+      <>
+        {node}
+        <button
+          type="button"
+          onClick={() => {
+            if (syntheticRef.current) emitSyntheticReward(syntheticRef.current)
+            if (isEmbedded()) notifyParentGameComplete()
+            else window.location.href = '/arcade'
+          }}
+          style={{
+            position: 'fixed', right: 14, bottom: 'calc(14px + env(safe-area-inset-bottom))',
+            zIndex: 9999, border: '1px solid rgba(245,200,66,0.65)', borderRadius: 999,
+            background: 'rgba(18,8,34,0.88)', color: '#f5c842', padding: '10px 18px',
+            fontSize: 13.5, fontWeight: 800, fontFamily: ff, cursor: 'pointer',
+            boxShadow: '0 8px 28px rgba(0,0,0,0.45)', touchAction: 'manipulation',
+          }}
+        >
+          Finish
+        </button>
+      </>
+    )
+  }
+
   if (phase === 'chess') {
     return <Suspense fallback={gameFallback}><ChessPlayerPage gameData={game} /></Suspense>
   }
@@ -1885,11 +2909,11 @@ const handleModalClose = () => {
   }
 
   if (phase === 'wordsearch') {
-    return <Suspense fallback={gameFallback}><WordSearchPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+    return withSyntheticFinish(<Suspense fallback={gameFallback}><WordSearchPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>)
   }
 
   if (phase === 'pouring') {
-    return <Suspense fallback={gameFallback}><PouringPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+    return withSyntheticFinish(<Suspense fallback={gameFallback}><PouringPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>)
   }
 
   if (phase === 'typer') {
@@ -1897,7 +2921,7 @@ const handleModalClose = () => {
   }
 
   if (phase === 'math') {
-    return <Suspense fallback={gameFallback}><MathPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+    return withSyntheticFinish(<Suspense fallback={gameFallback}><MathPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>)
   }
 
   if (phase === 'maze') {
@@ -1913,23 +2937,23 @@ const handleModalClose = () => {
   }
 
   if (phase === 'screw') {
-    return (
+    return withSyntheticFinish((
       <iframe
         title="Screw & Reveal"
         srcDoc={screwPlayerHtml}
         style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', border: 'none', background: '#140c06' }}
       />
-    )
+    ))
   }
 
   if (phase === 'tower') {
-    return (
+    return withSyntheticFinish((
       <iframe
         title="Tower Building"
         srcDoc={towerPlayerHtml}
         style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', border: 'none', background: '#f95240' }}
       />
-    )
+    ))
   }
 
   if (phase === '2048') {
@@ -1937,15 +2961,15 @@ const handleModalClose = () => {
   }
 
   if (phase === 'snake') {
-    return <Suspense fallback={gameFallback}><SnakePlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+    return withSyntheticFinish(<Suspense fallback={gameFallback}><SnakePlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>)
   }
 
   if (phase === 'nagaraja') {
-    return <Suspense fallback={gameFallback}><NagarajaPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+    return withSyntheticFinish(<Suspense fallback={gameFallback}><NagarajaPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>)
   }
 
   if (phase === 'snakeandladder') {
-    return <Suspense fallback={gameFallback}><SnakeAndLadderPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+    return withSyntheticFinish(<Suspense fallback={gameFallback}><SnakeAndLadderPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>)
   }
 
   if (phase === 'ludo') {
@@ -1953,13 +2977,13 @@ const handleModalClose = () => {
   }
 
   if (['Carrom', 'carrom'].includes(phase)) {
-    return <Suspense fallback={gameFallback}><CarromPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+    return withSyntheticFinish(<Suspense fallback={gameFallback}><CarromPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>)
   }
 
   if (phase === 'bejeweled') {
     return (
       <Suspense fallback={gameFallback}>
-        <BejeweledPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
+        <BejeweledPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { if (syntheticRef.current) emitSyntheticReward(syntheticRef.current); if (data?.score != null) setScore(data.score); setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
     )
   }
@@ -1981,18 +3005,21 @@ const handleModalClose = () => {
   }
 
   if (phase === 'flappy') {
-    return (
+    return withSyntheticFinish((
       <Suspense fallback={gameFallback}>
         <FlappyPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
-    )
+    ))
   }
 
   if (phase === 'bounce') {
-    return <Suspense fallback={gameFallback}><BouncePlayerPage gameData={game} sessionToken={sessionToken} onComplete={() => {}} /></Suspense>
+    return <Suspense fallback={gameFallback}><BouncePlayerPage gameData={game} sessionToken={sessionToken} onComplete={() => { if (syntheticRef.current) emitSyntheticReward(syntheticRef.current) }} /></Suspense>
   }
 
   if (phase === 'space') {
+    if (syntheticKey === 'space') {
+      return <SyntheticSpaceShooter onComplete={handleGameComplete} />
+    }
     return (
       <Suspense fallback={gameFallback}>
         <SpacePlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
@@ -2001,11 +3028,11 @@ const handleModalClose = () => {
   }
 
   if (phase === 'connect4') {
-    return (
+    return withSyntheticFinish((
       <Suspense fallback={gameFallback}>
         <Connect4PlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
-    )
+    ))
   }
 
   if (phase === 'bowling') {
@@ -2017,35 +3044,35 @@ const handleModalClose = () => {
   }
 
   if (phase === 'sudoku') {
-    return (
+    return withSyntheticFinish((
       <Suspense fallback={gameFallback}>
         <SudokuPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
-    )
+    ))
   }
 
   if (phase === 'minesweeper') {
-    return (
+    return withSyntheticFinish((
       <Suspense fallback={gameFallback}>
         <MinesweeperPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
-    )
+    ))
   }
 
   if (phase === 'wordscramble') {
-    return (
+    return withSyntheticFinish((
       <Suspense fallback={gameFallback}>
         <WordScramblePlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
-    )
+    ))
   }
 
   if (phase === 'rps') {
-    return (
+    return withSyntheticFinish((
       <Suspense fallback={gameFallback}>
         <RpsPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
-    )
+    ))
   }
 
   if (phase === 'arrowescape') {
@@ -2057,11 +3084,11 @@ const handleModalClose = () => {
   }
 
   if (phase === 'tetris') {
-    return (
+    return withSyntheticFinish((
       <Suspense fallback={gameFallback}>
         <TetrisPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
       </Suspense>
-    )
+    ))
   }
 
   if (phase === 'stack') {
@@ -2073,6 +3100,9 @@ const handleModalClose = () => {
   }
 
   if (phase === 'whackamole') {
+    if (syntheticKey === 'whackamole') {
+      return <SyntheticWhackAMole onComplete={handleGameComplete} />
+    }
     return (
       <Suspense fallback={gameFallback}>
         <WhackAMolePlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
@@ -2172,6 +3202,45 @@ const handleModalClose = () => {
 
   if (phase === 'candyblast') {
     return <Suspense fallback={gameFallback}><CandyBlastPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+  }
+
+  if (phase === 'catch') {
+    return (
+      <Suspense fallback={gameFallback}>
+        <CatchPlayerPage gameData={game} sessionToken={sessionToken} onComplete={(data) => { if (syntheticRef.current) emitSyntheticReward(syntheticRef.current); setRedirectUrl(data?.redirect_url || null); setPhase('thankyou') }} />
+      </Suspense>
+    )
+  }
+
+  if (phase === 'blockblaster') {
+    return <Suspense fallback={gameFallback}><BlockBlasterPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+  }
+
+  /* Phase aliases: arcade key / older backend categories. */
+  if (phase === 'tictactoemulti') {
+    return <Suspense fallback={gameFallback}><TicTacToeMultiplayerPlayerPage gameData={game} sessionToken={sessionToken} onComplete={handleGameComplete} /></Suspense>
+  }
+
+  if (phase === 'frustration') {
+    return (
+      <Suspense fallback={gameFallback}>
+        <StressBusterPlayerPage
+          gameData={game}
+          sessionToken={sessionToken}
+          sessionId={sessionId}
+          onSessionStart={(token, id) => { setSessionToken(token); setSessionId(id) }}
+          onComplete={(data) => {
+            if (data?.session) setScore(data.session.score || 0)
+            setRedirectUrl(data?.redirect_url || null)
+            setPhase('thankyou')
+          }}
+        />
+      </Suspense>
+    )
+  }
+
+  if (phase === 'spotregistration' || phase === 'spotreg') {
+    return <Suspense fallback={gameFallback}><SpotRegPlayerPage /></Suspense>
   }
 
   return null

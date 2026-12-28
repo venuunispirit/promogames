@@ -152,7 +152,20 @@ function GameModal({ game, allGames, onClose, onSwitch, isLoggedIn }) {
   const [loaded, setLoaded] = useState(false)
   const [playCount, setPlayCount] = useState(game.play_count || 0)
   const iframeRef = useRef(null)
-  const src = `/play/${game.slug}/${game.client_slug}?source=${isLoggedIn ? 'player' : 'direct'}`
+  /* Synthetic tiles have no backend row (id "pg-<key>"): PlayerPage
+     synthesizes the game frontend-only, and play-count / score API
+     calls must be skipped — they would 404 against a missing row. */
+  const synthetic = game.synthetic === true || String(game.id || '').startsWith('pg-')
+  /* Spot Registration has its own route: /play/spotreg/:gameName[/:companyName].
+     Every other game plays at /play/:slug[/:client_slug]; the client
+     segment is omitted when empty so PlayerPage sees a clean slug. */
+  const isSpotReg = game.key === 'spotreg'
+    || ['spotreg', 'spotregistration'].includes(String(game.category || '').toLowerCase())
+    || game.slug === 'spotreg'
+  const enc = v => encodeURIComponent(String(v))
+  const src = isSpotReg
+    ? `/play/spotreg/${enc(game.slug || 'spotreg')}${game.client_slug ? `/${enc(game.client_slug)}` : ''}?source=${isLoggedIn ? 'player' : 'direct'}${synthetic ? '&pgdirect=1' : ''}`
+    : `/play/${enc(game.slug)}${game.client_slug ? `/${enc(game.client_slug)}` : ''}?source=${isLoggedIn ? 'player' : 'direct'}${synthetic ? '&pgdirect=1' : ''}`
 
   useEffect(() => { setLoaded(false); setPlayCount(game.play_count || 0) }, [game.id])
   useEffect(() => {
@@ -186,6 +199,7 @@ function GameModal({ game, allGames, onClose, onSwitch, isLoggedIn }) {
   // then keep polling in place every 10s. Only the number is updated via
   // setPlayCount — the game iframe/modal never remounts.
   useEffect(() => {
+    if (synthetic) return
     let alive = true
     const fetchCount = async () => {
       if (document.hidden) return
@@ -198,11 +212,12 @@ function GameModal({ game, allGames, onClose, onSwitch, isLoggedIn }) {
     fetchCount()
     const poll = setInterval(fetchCount, 10000)
     return () => { alive = false; clearInterval(poll) }
-  }, [game.id])
+  }, [game.id, synthetic])
 
   // High score / personal best chip (guest best via device_id fallback)
   const [scoreInfo, setScoreInfo] = useState(null)
   useEffect(() => {
+    if (synthetic) { setScoreInfo(null); return }
     let alive = true
     setScoreInfo(null)
     const devId = getDeviceId()
@@ -211,7 +226,7 @@ function GameModal({ game, allGames, onClose, onSwitch, isLoggedIn }) {
       .then(d => { if (alive && d.success) setScoreInfo(d) })
       .catch(() => {})
     return () => { alive = false }
-  }, [game.id])
+  }, [game.id, synthetic])
 
   return (
     <>
@@ -243,7 +258,7 @@ function GameModal({ game, allGames, onClose, onSwitch, isLoggedIn }) {
             </div>
             <iframe
               ref={iframeRef}
-              key={game.id}
+              key={`${game.id}:${src}`}
               src={src}
               className="gm-iframe"
               title={game.name}

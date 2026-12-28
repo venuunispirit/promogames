@@ -165,14 +165,20 @@ const CSS = `
     .pn-links,.pn-cta,.pn-wire-wrap{display:none}
     .pn-ham{display:flex}
     .pn-wrap{padding:12px 20px;display:block}
-    .pn-nav{width:100%;max-width:100%;min-width:unset;padding:10px 20px;border-radius:18px}
+    .pn-nav{width:100%;max-width:100%;min-width:unset;padding:8px 14px;border-radius:100px}.pn-logo img{height:38px}.pn-logo-desktop{display:block}.pn-logo-mobile{display:none}
     .pn-logo-desktop{display:none}
     .pn-logo-mobile{display:block}
   }
   @media(min-width:901px){.pn-mob-overlay{display:none!important}}
+  .pn-search-btn{width:38px;height:38px;border-radius:50%;border:1px solid rgba(192,64,255,.4);background:rgba(146,16,246,.18);color:#fff;display:grid;place-items:center;cursor:pointer;flex-shrink:0}
+  .pn-search-input{width:0;opacity:0;border:none;outline:none;background:transparent;color:#fff;font-family:'DM Sans',sans-serif;font-size:15px;transition:width .35s cubic-bezier(.22,1,.36,1),opacity .25s;padding:0}
+  .pn-nav.searching .pn-search-input{width:min(52vw,420px);opacity:1;padding:0 10px}
+  .pn-nav.searching .pn-links,.pn-nav.searching .pn-cta{display:none}
+  @media(max-width:900px){.pn-logo-desktop{display:block!important}.pn-logo-mobile{display:none!important}.pn-nav{border-radius:100px!important}.pn-logo img{height:36px!important}}
 `;
 
-export default function PlayerNavbar() {
+export default function PlayerNavbar({ searchValue, onSearchChange } = {}) {
+  const [searchOpen,setSearchOpen]=useState(false);
   const [player, setPlayer] = useState(null);
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -310,12 +316,13 @@ export default function PlayerNavbar() {
     <>
       <style>{CSS}</style>
       <div className="pn-wrap">
-        <nav className="pn-nav">
+        <nav className={`pn-nav${searchOpen ? " searching" : ""}`}>
           <a href="/" className="pn-logo">
             <img src="/favicon2.png" alt="Promogames" className="pn-logo-desktop" width="320" height="120" />
             <img src="/favicon.png" alt="Promogames" className="pn-logo-mobile" width="128" height="128" />
           </a>
 
+          {onSearchChange && (<><button className="pn-search-btn" aria-label="Search games" onClick={()=>setSearchOpen(v=>!v)}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button><input className="pn-search-input" value={searchValue||""} onChange={e=>onSearchChange(e.target.value)} placeholder="Search games..." aria-label="Search games" /></>)}
           <ul className="pn-links">
             {PUBLIC_LINKS.map(n => (
               <li key={n.href}>

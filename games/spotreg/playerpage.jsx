@@ -297,6 +297,86 @@ function FieldInput({ field, value, error, touched, onChange, onBlur, accent, di
   )
 }
 
+/* ───────── Frontend demo fallback ─────────
+   The arcade Spot Registration tile plays at /play/spotreg/spotreg.
+   When no backend SpotReg game exists for that slug, the same OG flow
+   runs against demo stations held in memory: register, complete each
+   station, finish. Nothing is sent to the backend and no PromoCoins
+   are credited server-side; completion only notifies the arcade shell
+   (reward animation + guest reminder) like other synthetic games. */
+const DEMO_GAME = {
+  id: 'pg-spotreg',
+  name: 'Spot Registration',
+  category: 'spotregistration',
+  settings: {
+    heading_1: 'Spot Registration',
+    heading_2: 'Register once, then complete every station. In a live camp you scan the QR code printed at each station.',
+    primary_color: '#7c3aed',
+    bg_color: '#f4f6ff',
+    stations_heading: 'Your stations',
+    stations_subheading: 'Tap a station to fill it in.',
+    start_button_text: 'Start Registration',
+    submit_button_text: 'Save & Continue',
+    skip_button_text: 'Back to station list',
+    thankyou_heading: 'All Stations Complete!',
+    thankyou_text: 'Demo complete. In a live Spot Registration camp, your entries are saved at every station you visit.',
+    finish_button_text: 'Finish',
+    show_progress: 1,
+    show_entries_summary: 1,
+  },
+  formFields: [
+    { id: 'demo-name', field_label: 'Full Name', field_type: 'text', is_required: 1 },
+    { id: 'demo-phone', field_label: 'Mobile Number', field_type: 'phone', is_required: 1 },
+    { id: 'demo-email', field_label: 'Email', field_type: 'email', is_required: 0 },
+  ],
+}
+
+function demoProgress() {
+  const stations = [
+    {
+      id: 'demo-station-1', station_name: 'Height & Weight', icon: '1',
+      heading_1: 'Height & Weight',
+      description_text: 'Demo station. In a live camp, scan the QR code here to open this form.',
+      fields: [
+        { id: 'demo-height', field_label: 'Height (cm)', field_type: 'number', is_required: 1 },
+        { id: 'demo-weight', field_label: 'Weight (kg)', field_type: 'number', is_required: 1 },
+      ],
+    },
+    {
+      id: 'demo-station-2', station_name: 'Blood Pressure', icon: '2',
+      heading_1: 'Blood Pressure',
+      description_text: 'Demo station. In a live camp, scan the QR code here to open this form.',
+      fields: [
+        { id: 'demo-systolic', field_label: 'Systolic (mmHg)', field_type: 'number', is_required: 1 },
+        { id: 'demo-diastolic', field_label: 'Diastolic (mmHg)', field_type: 'number', is_required: 1 },
+      ],
+    },
+    {
+      id: 'demo-station-3', station_name: 'Vision Check', icon: '3',
+      heading_1: 'Vision Check',
+      description_text: 'Demo station. In a live camp, scan the QR code here to open this form.',
+      fields: [
+        { id: 'demo-vision', field_label: 'Vision Result', field_type: 'select', is_required: 1, field_options: ['Normal', 'Glasses advised', 'Refer to doctor'] },
+      ],
+    },
+    {
+      id: 'demo-station-4', station_name: 'General Checkup', icon: '4',
+      heading_1: 'General Checkup',
+      description_text: 'Demo station. In a live camp, scan the QR code here to open this form.',
+      fields: [
+        { id: 'demo-notes', field_label: 'Notes', field_type: 'textarea', is_required: 0 },
+      ],
+    },
+  ].map((st, i) => ({ ...st, saved: false, scanned: true, locked: false, isNext: i === 0, answers: {} }))
+  return {
+    stations,
+    total: stations.length,
+    done: 0,
+    all_done: false,
+    settings: { require_qr: false, require_order: false, show_progress: true, allow_rescan: true },
+  }
+}
+
 export default function SpotRegPlayerPage() {
   const { gameName, companyName } = useParams()
   const [searchParams] = useSearchParams()
@@ -305,6 +385,7 @@ export default function SpotRegPlayerPage() {
   const storageKey = `spotreg:${gameName}:${companyName || ''}`
 
   const [phase, setPhase] = useState('loading') // loading|error|form|stations|station|complete
+  const [demoMode, setDemoMode] = useState(false)
   const [game, setGame] = useState(null)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -381,6 +462,18 @@ export default function SpotRegPlayerPage() {
         setPhase('form')
       } catch (err) {
         if (cancelled) return
+        /* Arcade synthetic tile (/play/spotreg/spotreg) with no backend
+           row: run the demo stations instead of a dead-end error. A
+           real branded slug that fails still shows the error. */
+        if (['spotreg', 'spotregistration'].includes(String(gameName || '').toLowerCase())) {
+          setDemoMode(true)
+          setGame(DEMO_GAME)
+          const initial = {}
+          for (const f of DEMO_GAME.formFields) initial[f.field_label] = ''
+          setFormData(initial)
+          setPhase('form')
+          return
+        }
         setErrorMsg(err.response?.data?.message || 'This activity could not be loaded.')
         setPhase('error')
       }
@@ -469,6 +562,13 @@ export default function SpotRegPlayerPage() {
     setFormErrors(errors)
     setFormTouched(Object.fromEntries(fields.map(f => [f.field_label, true])))
     if (hasErrors) return
+
+    if (demoMode) {
+      setSessionToken('pg-synthetic-spotreg')
+      setProgress(demoProgress())
+      setPhase('stations')
+      return
+    }
 
     setSubmitting(true)
     try {
@@ -632,6 +732,22 @@ export default function SpotRegPlayerPage() {
     setStationTouched(Object.fromEntries(fields.map(f => [f.field_label, true])))
     if (hasErrors) return
 
+    if (demoMode) {
+      setProgress(prev => {
+        if (!prev) return prev
+        const stations = prev.stations.map(st => (
+          st.id === activeStation.id
+            ? { ...st, saved: true, answers: { ...stationAnswers } }
+            : st
+        ))
+        const done = stations.filter(st => st.saved).length
+        return { ...prev, stations, done, all_done: done === stations.length }
+      })
+      setActiveStation(null)
+      setPhase('stations')
+      return
+    }
+
     setSavingStation(true)
     try {
       await api.post('/spotreg/station-submit', {
@@ -657,6 +773,20 @@ export default function SpotRegPlayerPage() {
     if (phase !== 'complete' || completionSentRef.current || !sessionToken) return
     completionSentRef.current = true
 
+    if (demoMode) {
+      /* Notify the arcade shell (coin animation + guest reminder).
+         No backend credit is claimed for a demo run. */
+      try {
+        const runId = `pg-synthetic-spotreg-${Date.now()}`
+        window.parent?.postMessage({
+          type: 'pg:promocoins:reward', rewarded: true, reward: 10,
+          synthetic: true, sessionId: runId, transactionId: runId,
+        }, '*')
+      } catch { /* standalone demo: nothing to notify */ }
+      setReportResult({ email: { sent: false, reason: 'Email disabled in the builder' } })
+      return
+    }
+
     ;(async () => {
       setCompleting(true)
       try {
@@ -673,7 +803,7 @@ export default function SpotRegPlayerPage() {
         setCompleting(false)
       }
     })()
-  }, [phase, sessionToken])
+  }, [phase, sessionToken, demoMode])
 
   /* ───────── Render helpers ─────────
      The game's admin-side name is never shown to participants: on a public
@@ -1122,7 +1252,19 @@ export default function SpotRegPlayerPage() {
             )}
 
             <button className="srp-btn srp-btn-finish" style={{ marginTop: 14 }}
-              onClick={() => { localStorage.removeItem(storageKey); window.location.reload() }}>
+              onClick={() => {
+                if (demoMode) {
+                  try {
+                    if (window.self !== window.top) {
+                      window.parent.postMessage({ type: 'pg:game-complete' }, '*')
+                      return
+                    }
+                  } catch { /* fall through to reload */ }
+                  window.location.reload()
+                  return
+                }
+                localStorage.removeItem(storageKey); window.location.reload()
+              }}>
               {s.finish_button_text || 'Finish'}
             </button>
           </>

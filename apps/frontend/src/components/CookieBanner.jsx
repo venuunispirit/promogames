@@ -1,22 +1,30 @@
 import { useState, useEffect } from 'react'
 
+// Compact bottom bar. z-index 70 sits above page chrome (arcade bottom nav
+// 60 / topbar 70) but below every sheet/modal layer (arcade scrim 80, sheet
+// 90, login 130, GameModal 8000), so an open sheet's Play Now is never
+// covered or blocked by the banner. The wrap itself takes no pointer
+// events; only the bar does. No body padding: the arcade wrap already
+// reserves 104px at the bottom, and body padding would leave a white strip
+// under the dark pages.
 const CSS = `
-.cb-wrap{position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:16px 20px;animation:cbSlideUp .4s cubic-bezier(.22,1,.36,1) both}
-@keyframes cbSlideUp{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
-.cb-inner{max-width:900px;margin:0 auto;display:flex;align-items:center;gap:16px;padding:16px 24px;border-radius:16px;background:rgba(13,8,32,0.97);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border:1px solid rgba(146,16,246,0.25);box-shadow:0 8px 40px rgba(0,0,0,0.6),0 0 20px rgba(146,16,246,0.1)}
-.cb-icon{font-size:24px;flex-shrink:0}
-.cb-text{flex:1;font-family:'DM Sans',sans-serif;font-size:13px;line-height:1.6;color:rgba(255,255,255,0.75)}
-.cb-text a{color:#c084ff;text-decoration:underline;text-underline-offset:2px}
+.cb-wrap{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:70;width:min(680px,calc(100vw - 20px));font-family:'DM Sans',sans-serif;pointer-events:none}
+.cb-inner{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:20px;background:rgba(10,6,26,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(192,64,255,.22);box-shadow:0 18px 44px rgba(0,0,0,.5)}
+.cb-icon{flex-shrink:0;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#f5c842;background:rgba(245,200,66,.12);border:1px solid rgba(245,200,66,.35)}.cb-icon svg{width:17px;height:17px}
+.cb-text{flex:1;min-width:0;font-size:12.5px;line-height:1.45;color:rgba(255,255,255,.82);margin:0}
+.cb-text a{color:#c040ff;font-weight:700;text-decoration:underline}
 .cb-text a:hover{color:#fff}
 .cb-btns{display:flex;gap:8px;flex-shrink:0}
-.cb-accept{padding:10px 20px;border-radius:100px;border:none;background:linear-gradient(90deg,#610497,#9210f6);color:#fff;font-family:'DM Sans',sans-serif;font-weight:700;font-size:12px;cursor:pointer;transition:opacity .2s;white-space:nowrap}
-.cb-accept:hover{opacity:.85}
-.cb-decline{padding:10px 20px;border-radius:100px;border:1px solid rgba(255,255,255,0.15);background:transparent;color:rgba(255,255,255,0.6);font-family:'DM Sans',sans-serif;font-weight:600;font-size:12px;cursor:pointer;transition:all .2s;white-space:nowrap}
-.cb-decline:hover{border-color:rgba(255,255,255,0.3);color:#fff}
-@media(max-width:640px){
-  .cb-inner{flex-direction:column;text-align:center;padding:20px}
-  .cb-btns{width:100%}
-  .cb-accept,.cb-decline{flex:1;text-align:center}
+.cb-accept{padding:8px 16px;border-radius:999px;border:none;background:linear-gradient(135deg,#a71ffb,#610497);box-shadow:0 8px 22px rgba(146,16,246,.5);color:#fff;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer;transition:.25s;white-space:nowrap}
+.cb-accept:hover{transform:translateY(-1px)}
+.cb-decline{padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#fff;font-family:inherit;font-weight:700;font-size:13px;cursor:pointer;transition:.25s;white-space:nowrap}
+.cb-decline:hover{border-color:#c040ff;background:rgba(146,16,246,.2)}
+@media(max-width:767px){
+  .cb-inner{gap:10px;padding:9px 10px 9px 14px;border-radius:18px}
+  .cb-icon{display:none}
+  .cb-text{font-size:12px;line-height:1.4}
+  .cb-btns{flex-direction:column;gap:6px}
+  .cb-accept,.cb-decline{padding:7px 14px;font-size:12.5px}
 }
 `
 
@@ -46,11 +54,10 @@ export default function CookieBanner() {
     <>
       <style>{CSS}</style>
       <div className="cb-wrap">
-        <div className="cb-inner">
-          <span className="cb-icon">🍪</span>
+        <div className="cb-inner" role="region" aria-label="Cookie consent">
+          <span className="cb-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21.5 12.6A9.5 9.5 0 1 1 11.4 2.5a3.5 3.5 0 0 0 3.4 4.4 3.5 3.5 0 0 0 3.5 3.4c1.2 0 2.3.8 3.2 2.3z"/><circle cx="8.5" cy="10" r=".6" fill="currentColor"/><circle cx="12" cy="15.5" r=".6" fill="currentColor"/><circle cx="7" cy="15" r=".6" fill="currentColor"/></svg></span>
           <p className="cb-text">
-            We use cookies to improve your experience, analyze traffic, and personalise content.
-            By continuing, you agree to our use of cookies.
+            We use cookies to improve your experience and personalise content.
             Read our <a href="/privacy">Privacy Policy</a> for details.
           </p>
           <div className="cb-btns">

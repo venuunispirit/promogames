@@ -1,477 +1,812 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import GameModal from '../components/GameModal'
-import PlayerNavbar from '../components/PlayerNavbar'
-import LogoLoader from '../components/LogoLoader'
-import MascotBubble from '../components/MascotBubble'
-import MascotCursor from '../components/MascotCursor'
-import GuestGuide from '../components/GuestGuide'
+import { usePromoCoins } from '../context/PromoCoinsContext'
+import './ArcadeRedesign.css'
 
-const ChevronRight = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-    <polyline points="9 18 15 12 9 6"/>
-  </svg>
+/* PromoGames PLAY / Arcade — rebuilt pin-to-pin from the approved mockup
+   (ts-spaces/promogames-play-mockup-options, Option A "Neon Arena").
+   Markup/class names mirror the mockup; ArcadeRedesign.css is the mockup
+   CSS scoped under .pgx. The 48 games below are the mockup list (exact
+   approved thumbnails in public/approved-thumbnails/<key>.jpg), so the
+   grid always shows 48 — live API data (play_count + the real game object
+   for GameModal) is merged in by slug/name when /api/play/play-page-games
+   responds. Play Now opens the FULL OG game via GameModal, never a
+   mockup base game. */
+
+const GAMES48 = [["flappy", "Flappy Bird", "Arcade", 10], ["tetris", "Tetris Blocks", "Puzzle", 10], ["snake", "Snake", "Arcade", 10], ["2048", "2048", "Puzzle", 10], ["bubbleshooter", "Bubble Shooter", "Arcade", 10], ["quiz", "Quiz Battle", "Quiz", 10], ["memory", "Memory Match", "Puzzle", 10], ["minesweeper", "Minesweeper", "Puzzle", 10], ["spin", "Spin & Win", "Luck", 10], ["ludo", "Ludo", "Board", 10], ["carrom", "Carrom", "Board", 10], ["chess", "Chess", "Board", 10], ["snakeandladder", "Snakes & Ladders", "Board", 10], ["candyblast", "Candy Blast", "Puzzle", 10], ["blockblaster", "Block Blaster", "Puzzle", 10], ["classicmaze", "Classic Maze", "Puzzle", 10], ["bowling", "Bowling", "Sports", 10], ["connect4", "Connect 4", "Board", 10], ["sudoku", "Sudoku", "Puzzle", 10], ["tictactoe", "Tic Tac Toe", "Board", 10], ["whackamole", "Whack-a-Mole", "Arcade", 10], ["wordscramble", "Word Scramble", "Quiz", 10], ["math", "Math Challenge", "Quiz", 10], ["breakout", "Breakout", "Arcade", 10], ["arrowescape", "Arrow Escape", "Puzzle", 10], ["bejeweled", "Bejeweled", "Puzzle", 10], ["bounce", "Bounce", "Arcade", 10], ["carlaunch", "Car Launch", "Arcade", 10], ["catch", "Catch It", "Arcade", 10], ["crossword", "Crossword", "Quiz", 10], ["hanoi", "Tower of Hanoi", "Puzzle", 10], ["jigsaw", "Jigsaw", "Puzzle", 10], ["nagaraja", "Nagaraja", "Arcade", 10], ["pouring", "Water Sort", "Puzzle", 10], ["reaction", "Reaction Test", "Arcade", 10], ["rps", "Rock Paper Scissors", "Luck", 10], ["screw", "Screw Puzzle", "Puzzle", 10], ["simon", "Simon Says", "Arcade", 10], ["soundify", "Soundify", "Quiz", 10], ["space", "Space Shooter", "Arcade", 10], ["spotreg", "Spot Registration", "Puzzle", 10], ["stack", "Stack Tower", "Arcade", 10], ["stickmaze", "Stick Maze", "Puzzle", 10], ["stressbuster", "Stress Buster", "Arcade", 10], ["tictactoemulti", "Tic Tac Toe Multi", "Board", 10], ["tower", "Tower Builder", "Arcade", 10], ["typer", "Speed Typer", "Quiz", 10], ["wordsearch", "Word Search", "Quiz", 10]]
+const CATS = ['All', 'Arcade', 'Puzzle', 'Board', 'Quiz', 'Luck', 'Sports']
+const CATCOL = { Arcade: '#38bdf8', Puzzle: '#c040ff', Board: '#f5c842', Quiz: '#4ade80', Luck: '#fb7185', Sports: '#fb923c' }
+const HOW = {
+ "2048": "Swipe or use the arrows to slide tiles. Reach the 256 tile to complete.",
+ "flappy": "Tap or press Space to flap. Fly through 5 pipes to complete the round.",
+ "tetris": "Move and rotate the falling blocks. Clear 3 lines to complete the round.",
+ "snake": "Swipe or use the arrows to steer. Eat 8 apples to complete the round.",
+ "bubbleshooter": "Tap a column to shoot a bubble up. Match 3 of a colour to pop them \u2014 pop 12 to complete.",
+ "quiz": "Answer 5 questions. Every correct answer adds to your score.",
+ "memory": "Flip two cards at a time and match all 6 pairs.",
+ "minesweeper": "Tap to reveal a square. Numbers show nearby mines. Reveal every safe square \u2014 avoid the mines!",
+ "spin": "Tap Spin and let the wheel decide your PromoCoins.",
+ "ludo": "Roll the dice and race your token home before the computer. Land on the computer to send it back!",
+ "carrom": "Drag back from the striker and release to flick. Pocket 5 coins.",
+ "chess": "Tap a piece, then tap where it should move. Capture the computer's king to win.",
+ "snakeandladder": "Roll the dice and race to 100. Ladders climb, snakes bite!",
+ "candyblast": "Tap two neighbouring candies to swap them. Match 3 or more to blast \u2014 score 300 to complete.",
+ "blockblaster": "Tap a shape, then tap the board to place it. Fill a full row or column to clear it \u2014 score 200.",
+ "classicmaze": "Swipe or use the arrows to reach the star.",
+ "bowling": "Stop the moving aim in the centre, then stop the power bar. 5 rolls to score big.",
+ "connect4": "Tap a column to drop your disc. Connect 4 in a row before the computer.",
+ "sudoku": "Tap a square, then tap a number. Every row, column and box needs 1\u20139.",
+ "tictactoe": "Get 3 in a row against the computer.",
+ "whackamole": "Tap the mole every time it pops up. Whack 15 to complete.",
+ "wordscramble": "Unscramble the letters and pick the right word. 5 rounds.",
+ "math": "Solve 5 maths questions as fast as you can.",
+ "breakout": "Drag to move the paddle and bounce the ball into the bricks. Clear them all!",
+ "arrowescape": "Tap an arrow to slide it out. It can only escape if its path to the edge is clear.",
+ "bejeweled": "Tap two neighbouring gems to swap. Match 3 or more \u2014 score 300 to complete.",
+ "bounce": "Drag the paddle to keep the ball bouncing. 15 bounces to complete.",
+ "carlaunch": "Hold the launch button to charge power, release to fly. Land in the target zone \u2014 3 launches.",
+ "catch": "Drag the basket and catch 15 falling stars. Don't drop 3!",
+ "crossword": "Read the clue and pick the word that fits. 5 clues.",
+ "hanoi": "Tap a peg to pick the top disc, tap another peg to drop it. Move the whole tower to the right peg.",
+ "jigsaw": "Tap two pieces to swap them. Rebuild the picture.",
+ "nagaraja": "The royal cobra is hungry. Swipe or use arrows \u2014 eat 10 orbs to complete.",
+ "pouring": "Tap a tube to pick it up, tap another to pour. Sort each colour into its own tube.",
+ "reaction": "Wait for green, then tap as fast as you can. 3 rounds.",
+ "rps": "Pick rock, paper or scissors. First to 3 wins.",
+ "screw": "Tap a screw to unscrew it into its matching colour box. Clear the board.",
+ "simon": "Watch the colours light up, then repeat the sequence. Reach round 6.",
+ "soundify": "Listen to each clip and pick the correct answer. 5 rounds.",
+ "space": "Drag to move your ship \u2014 it fires automatically. Blast 15 aliens.",
+ "spotreg": "Register at every station: fill in your details, scan the station QR code, and complete all stations.",
+ "stack": "Tap to drop each moving block. Stack 10 layers without toppling.",
+ "stickmaze": "Swipe or use the arrows to guide the stick to the star.",
+ "stressbuster": "Pop 25 bubbles as they appear. Pure stress relief.",
+ "tictactoemulti": "Two players, one phone. X and O take turns \u2014 first to 3 in a row.",
+ "tower": "Tap to drop each block and build the tallest tower you can without toppling it.",
+ "typer": "Type each word exactly as shown. 5 words against the clock.",
+ "wordsearch": "Find the hidden words in the grid. Tap each letter of a word in order."
+}
+const DESC = {
+ "Arcade": "A quick arcade round \u2014 jump in, beat the goal, and pocket your PromoCoins.",
+ "Puzzle": "A brain-teasing puzzle round. Solve it to earn your PromoCoins.",
+ "Board": "The classic board game, reborn for your phone. Win the round to earn PromoCoins.",
+ "Quiz": "Five quick questions. The more you get right, the better the round.",
+ "Luck": "Pure luck, pure fun. One round, one reward.",
+ "Sports": "Step up and play your shot. Finish the round to earn PromoCoins."
+}
+const DESC_OVERRIDE = {
+ "spotreg": "Spot Registration is a QR station flow: register once, scan the QR code at each station, and fill in that station to complete the round.",
+}
+const HOT = new Set(['quiz', 'spin', 'ludo', 'chess'])
+/* Leaderboard fallback = the mockup sample, used only until/unless
+   /api/leaderboard returns real entries. */
+const LB_FALLBACK = [
+  ['Aarav S.', 12480], ['Priya K.', 11920], ['Rohan M.', 11305], ['Sneha R.', 10760],
+  ['Vikram T.', 9980], ['Ananya P.', 9410], ['Kabir D.', 8865], ['Meera J.', 8120],
+]
+
+const norm = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const fmt = n => Number(n || 0).toLocaleString('en-IN')
+const initials = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?'
+/* Mockup plays formula, used only when the API has no real play_count. */
+const fallbackPlays = idx => 48 + ((idx * 53) % 170)
+
+const PlayIcon = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+)
+const TrophyIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M7 5H4.5a2.5 2.5 0 0 0 2.6 4.6M17 5h2.5a2.5 2.5 0 0 1-2.6 4.6" /><path d="M12 14v3.5M8.5 20.5h7M9.8 17.5h4.4l.7 3H9.1z" /></svg>
+)
+const ProfileIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6" /></svg>
+)
+const SearchIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+)
+const CloseIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+)
+const CheckIcon = () => (
+  <svg className="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 6.5" stroke="#4ade80" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 )
 
-const CSS = `
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-:root{
-  --bg:#07040f;
-  --bg2:#0d0820;
-  --purple:#9210f6;
-  --purple2:#610497;
-  --purple3:#7C3AED;
-  --accent:#c040ff;
-  --gold:#f5c842;
-  --glass:rgba(255,255,255,0.05);
-  --gb:rgba(255,255,255,0.10);
-  --muted:rgba(255,255,255,0.52);
-  --fh:'Bebas Neue',sans-serif;
-  --fb:'DM Sans',sans-serif;
-  --fm:'Space Mono',monospace;
+function readAuth() {
+  const token = localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken')
+  let player = null
+  try { player = JSON.parse(localStorage.getItem('playerUser') || sessionStorage.getItem('playerUser') || 'null') } catch { player = null }
+  return { loggedIn: !!token, player }
 }
-html{scroll-behavior:smooth}
-body{font-family:var(--fb);background:var(--bg);color:#fff;overflow-x:hidden;-webkit-font-smoothing:antialiased}
-img{display:block;max-width:100%}
-::-webkit-scrollbar{width:8px;height:8px}
-::-webkit-scrollbar-track{background:rgba(255,255,255,0.03)}
-::-webkit-scrollbar-thumb{background:rgba(146,16,246,0.4);border-radius:4px}
-::-webkit-scrollbar-thumb:hover{background:rgba(146,16,246,0.6)}
+const lsNum = (k, d = 0) => { const v = Number(localStorage.getItem(k)); return Number.isFinite(v) && localStorage.getItem(k) != null ? v : d }
 
-.arc-scroll-bar{position:fixed;top:0;left:0;height:3px;z-index:9999;background:linear-gradient(90deg,var(--purple),var(--purple3));width:var(--scroll-pct,0%);transition:width .05s linear;box-shadow:0 0 10px var(--purple)}
-
-.arc-container{max-width:100%;margin:0;padding:0}
-.arc-content{padding-top:120px}
-
-.arc-featured{padding:40px 0 24px}
-.arc-featured > .arc-container{max-width:1720px;margin:0 auto;padding:0 10px}
-.arc-section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
-.arc-section-title{font-family:var(--fh);font-size:24px;font-weight:400;letter-spacing:3px;color:#fff;text-transform:uppercase}
-.arc-view-all{display:inline-flex;align-items:center;gap:6px;font-family:var(--fb);font-size:14px;font-weight:600;color:var(--accent);text-decoration:none;transition:gap .2s}
-.arc-view-all:hover{gap:10px}
-.arc-featured-scroll{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px;margin:0;padding-left:0;padding-right:0}
-.arc-featured-card{flex:0 0 auto;width:280px;scroll-snap-align:start;border-radius:16px;overflow:hidden;cursor:pointer;background:#171a23;border:1px solid rgba(255,255,255,0.08);transition:transform .3s,box-shadow .3s,border-color .3s}
-.arc-featured-card:hover{transform:translateY(-6px);box-shadow:0 20px 48px rgba(0,0,0,0.6),0 0 0 1px rgba(146,16,246,0.4);border-color:rgba(146,16,246,0.5)}
-.arc-featured-thumb{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:linear-gradient(150deg,rgba(146,16,246,0.25),rgba(97,4,151,0.12))}
-.arc-featured-thumb img{width:100%;height:100%;object-fit:cover;transition:transform .4s}
-.arc-featured-card:hover .arc-featured-thumb img{transform:scale(1.1)}
-.arc-featured-info{padding:14px 16px}
-.arc-featured-name{font-family:var(--fb);font-size:15px;font-weight:700;color:#fff;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.arc-featured-meta{font-size:12px;color:rgba(255,255,255,0.5);display:flex;align-items:center;gap:8px}
-.arc-featured-cat{font-family:var(--fm);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:3px 10px;border-radius:100px;background:rgba(146,16,246,0.2);border:1px solid rgba(146,16,246,0.4);color:#c084fc}
-
-.arc-grid-section{padding:0 0 5px}
-.arc-grid-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:12px}
-.arc-grid-label{font-family:var(--fh);font-size:clamp(20px,2.4vw,30px);font-weight:400;letter-spacing:2px;color:#fff;display:flex;align-items:center;gap:12px}
-.arc-grid-count{font-family:var(--fm);font-size:11px;color:var(--muted);letter-spacing:1px}
-
-/* ── Play grid — CrazyGames-style mixed tiles ─────────────────── */
-/* Fluid container: scales with the viewport up to a readable cap, so the
-   grid adapts to any resolution (small laptops → ultrawide / 4K). */
-.arc-grid-section > .arc-container{max-width:1720px;margin:0 auto;padding:0 10px;container-type:inline-size}
-.pg-grid{display:grid;grid-template-columns:repeat(12,1fr);grid-auto-flow:row dense;gap:clamp(10px,1.1vw,18px)}
-/* row heights in cqw (% of container width) keep every tile proportional at any size */
-.pg-grid{grid-auto-rows:176px;grid-auto-rows:16.5cqw}
-.pg-tile{position:relative;border-radius:16px;overflow:hidden;cursor:pointer;background:#171a23;border:1px solid rgba(255,255,255,0.07);text-decoration:none;animation:pgIn .45s cubic-bezier(.22,1,.36,1) both;transition:transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s,border-color .25s}
-.pg-tile:hover{transform:translateY(-4px);box-shadow:0 20px 48px rgba(0,0,0,0.6),0 0 0 1px rgba(146,16,246,0.4);border-color:rgba(146,16,246,0.5);z-index:3}
-@keyframes pgIn{from{opacity:0;transform:translateY(16px) scale(0.96)}to{opacity:1;transform:none}}
-.pg-tile-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;transition:transform .4s cubic-bezier(.22,1,.36,1)}
-.pg-tile:hover .pg-tile-bg{transform:scale(1.07)}
-.pg-tile-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:42px;background:linear-gradient(150deg,rgba(146,16,246,0.32),rgba(97,4,151,0.16))}
-.pg-tile-shade{position:absolute;inset:0;background:linear-gradient(to top,rgba(8,10,16,0.9) 0%,rgba(8,10,16,0.42) 38%,rgba(8,10,16,0.05) 60%)}
-.pg-tile-cat{position:absolute;top:10px;left:10px;z-index:2;font-family:var(--fm);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:3px 10px;border-radius:100px;background:rgba(8,8,16,0.62);border:1px solid rgba(255,255,255,0.16);color:rgba(255,255,255,0.85);backdrop-filter:blur(6px)}
-.pg-tile-info{position:absolute;left:0;right:0;bottom:0;padding:14px;z-index:2}
-.pg-tile-name{font-family:var(--fb);font-size:13.5px;font-weight:700;color:#fff;line-height:1.28;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 2px 10px rgba(0,0,0,0.6)}
-.pg-tile-meta{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:rgba(255,255,255,0.6);margin-top:4px}
-.pg-tile-meta svg{width:9px;height:9px;flex-shrink:0;color:rgba(255,255,255,0.4)}
-.pg-tile-play{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;background:rgba(8,10,16,0.34);opacity:0;transition:opacity .22s}
-.pg-tile:hover .pg-tile-play{opacity:1}
-.pg-tile-play-btn{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,0.97);display:grid;place-items:center;box-shadow:0 6px 24px rgba(0,0,0,0.55);transform:scale(0.5) translateY(8px);transition:transform .28s cubic-bezier(.34,1.56,.64,1)}
-.pg-tile:hover .pg-tile-play-btn{transform:scale(1) translateY(0)}
-.pg-tile:focus-visible,.arc-featured-card:focus-visible{outline:2.5px solid #c084fc;outline-offset:3px}
-
-/* hero placements — 12-column layout:
-   1 big square · vertical 2-stack · 1 wide tile · 3 small · 4 medium */
-.pg-h0{grid-column:1 / span 4;grid-row:1 / span 2}
-.pg-h1{grid-column:5 / span 2;grid-row:1}
-.pg-h2{grid-column:5 / span 2;grid-row:2}
-.pg-h3{grid-column:7 / span 6;grid-row:1}
-.pg-h4{grid-column:7 / span 2;grid-row:2}
-.pg-h5{grid-column:9 / span 2;grid-row:2}
-.pg-h6{grid-column:11 / span 2;grid-row:2}
-.pg-h7{grid-column:1 / span 3;grid-row:3}
-.pg-h8{grid-column:4 / span 3;grid-row:3}
-.pg-h9{grid-column:7 / span 3;grid-row:3}
-.pg-h10{grid-column:10 / span 3;grid-row:3}
-.pg-rest{grid-column:span 2}
-
-/* big-tile typography */
-.pg-h0 .pg-tile-info{padding:18px}
-.pg-h0 .pg-tile-name{font-family:var(--fh);font-weight:400;font-size:clamp(24px,2.4vw,32px);letter-spacing:1.5px;line-height:1.02}
-.pg-h0 .pg-tile-meta{font-size:12.5px}
-.pg-h3 .pg-tile-name{font-size:17px}
-.pg-rest .pg-tile-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;-webkit-line-clamp:unset}
-
-@media(max-width:1024px){
-  .pg-grid{grid-template-columns:repeat(6,1fr);gap:clamp(10px,1.5vw,14px)}
-  .pg-grid{grid-auto-rows:118px;grid-auto-rows:24cqw}
-  .pg-h0{grid-column:1 / span 4;grid-row:1 / span 2}
-  .pg-h1{grid-column:5 / span 2;grid-row:1}
-  .pg-h2{grid-column:5 / span 2;grid-row:2}
-  .pg-h3{grid-column:1 / span 6;grid-row:3}
-  .pg-h4{grid-column:1 / span 3;grid-row:4}
-  .pg-h5{grid-column:4 / span 3;grid-row:4}
-  .pg-h6{grid-column:1 / span 3;grid-row:5}
-  .pg-h7{grid-column:4 / span 3;grid-row:5}
-  .pg-h8{grid-column:1 / span 3;grid-row:6}
-  .pg-h9{grid-column:4 / span 3;grid-row:6}
-  .pg-h10{grid-column:1 / span 6;grid-row:7}
-  .pg-rest{grid-column:span 2}
-}
-@media(max-width:640px){
-  .pg-grid{grid-template-columns:repeat(4,1fr);gap:clamp(6px,2.2vw,10px)}
-  .pg-grid{grid-auto-rows:88px;grid-auto-rows:25cqw}
-  .pg-h0{grid-column:1 / span 2;grid-row:1 / span 2}
-  .pg-h1{grid-column:3 / span 2;grid-row:1}
-  .pg-h2{grid-column:3;grid-row:2}
-  .pg-h3{grid-column:4;grid-row:2}
-  .pg-h4{grid-column:1 / span 2;grid-row:3}
-  .pg-h5{grid-column:3;grid-row:3}
-  .pg-h6{grid-column:4;grid-row:3}
-  .pg-h7{grid-column:1;grid-row:4}
-  .pg-h8{grid-column:2;grid-row:4}
-  .pg-h9{grid-column:3 / span 2;grid-row:4}
-  .pg-h10{grid-column:1 / span 4;grid-row:5}
-  .pg-rest{grid-column:span 1}
-  .pg-rest:nth-child(3n+12){grid-column:span 2}
-  .pg-tile{border-radius:12px}
-  .pg-tile-info{padding:10px}
-  .pg-h0 .pg-tile-info{padding:14px}
-  .pg-h0 .pg-tile-name{font-size:clamp(18px,5.5vw,24px)}
-}
-
-.arc-empty{text-align:center;padding:90px 20px}
-.arc-empty-ico{font-size:46px;margin-bottom:14px;opacity:.9}
-.arc-empty-txt{font-family:var(--fb);font-size:15px;color:var(--muted);line-height:1.7}
-.arc-loading{display:flex;align-items:center;justify-content:center;gap:12px;padding:140px 20px 80px;font-family:var(--fb);font-size:14px;color:var(--muted)}
-
-@media(max-width:768px){
-  .arc-content{padding-top:84px}
-  .arc-featured{padding:24px 0 16px}
-  .arc-featured-card{width:220px}
-  .arc-featured-scroll{margin:0;padding-left:0;padding-right:0;gap:12px}
-  .arc-grid-section{padding:0 0 5px}
-  .arc-grid-head{flex-direction:column;align-items:flex-start}
-}
-
-@media(max-width:400px){
-  .arc-content{padding-top:76px}
-  .arc-featured-card{width:180px}
-  .arc-section-title{font-size:20px}
-}
-`
-
-const HERO_SIZES = ['pg-h0','pg-h1','pg-h2','pg-h3','pg-h4','pg-h5','pg-h6','pg-h7','pg-h8','pg-h9','pg-h10']
-
-function PlayTile({ game, sizeClass, delay, onPlay, eager }) {
-  const thumb = game.thumbnail_url || game.game_logo_url || game.bg_image_url
-  const activate = () => onPlay(game)
-  return (
-    <div
-      className={`pg-tile ${sizeClass}`}
-      style={{ animationDelay: `${delay}ms` }}
-      role="button" tabIndex={0} aria-label={`Play ${game.name}`}
-      onClick={activate}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate() } }}
-    >
-      {thumb ? (
-        <img className="pg-tile-bg" src={thumb} alt={game.name} decoding="async"
-          loading={eager ? 'eager' : 'lazy'} {...(eager ? { fetchPriority: 'high' } : {})} />
-      ) : (
-        <>
-          <div className="pg-tile-fallback">🎮</div>
-          <div className="pg-tile-shade" />
-          <span className="pg-tile-cat">{game.category || 'Game'}</span>
-          <div className="pg-tile-info">
-            <div className="pg-tile-name">{game.name}</div>
-            <div className="pg-tile-meta">
-              <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              <span>{(game.play_count || 0).toLocaleString()} plays</span>
-            </div>
-          </div>
-        </>
-      )}
-      {thumb && (game.play_count > 0 || game.high_score > 0) && (
-        <div className="pg-tile-info">
-          <div className="pg-tile-meta">
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            <span>{(game.play_count || 0).toLocaleString()}</span>
-            {game.high_score > 0 && (
-              <><svg width="10" height="10" viewBox="0 0 24 24" fill="#f5c842"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.7 6.9L12 17.3 5.7 20.8l1.7-6.9-5.4-4.7 7.1-.6z"/></svg>
-              <span style={{ color:'#f5c842' }}>{game.high_score.toLocaleString()}</span></>
-            )}
-          </div>
-        </div>
-      )}
-      <div className="pg-tile-play">
-        <div className="pg-tile-play-btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="#9210f6"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-
-// Module-level cache — arcade revisits within a session render instantly
-// from the last payload while a background refresh updates the numbers.
-let gamesCache = null
+let apiCache = null
 
 export default function ArcadePage() {
   const location = useLocation()
-  const [featured, setFeatured] = useState(() => gamesCache?.featured || [])
-  const [promogames, setPromogames] = useState(() => gamesCache?.promogames || [])
-  const [loading, setLoading] = useState(!gamesCache)
-  const [error, setError] = useState(false)
-  const [activeGame, setActiveGame] = useState(null)
-  const [showWelcome, setShowWelcome] = useState(location.state?.welcomeBonus === true)
-  const featuredRef = useRef(null)
+  const navigate = useNavigate()
+  const promo = usePromoCoins()
+  const balance = promo?.balance ?? null
 
-  useEffect(() => {
-    if (location.state?.welcomeBonus) {
-      window.history.replaceState({}, document.title)
-    }
-  }, [])
+  const [apiGames, setApiGames] = useState(apiCache || [])
+  const [lbEntries, setLbEntries] = useState(null)
+  const [query, setQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [clearVisible, setClearVisible] = useState(false)
+  const [cat, setCat] = useState('All')
+  const [sort, setSort] = useState('pop')
+  const [settled, setSettled] = useState(false)
+  const [sheet, setSheet] = useState(null) // {type:'game',game} | {type:'lb'} | {type:'profile'}
+  const [sheetOn, setSheetOn] = useState(false)
+  const [nav, setNav] = useState('play')
+  const [active, setActive] = useState(null) // GameModal game object
+  const [loginCard, setLoginCard] = useState(null) // 'manual' | 'auto' | 'welcome'
+  const [loginOn, setLoginOn] = useState(false)
+  const [auth, setAuth] = useState(readAuth)
+  const [gamesFinished, setGamesFinished] = useState(() => lsNum('pg_guest_games'))
+  const [sessionCoins, setSessionCoins] = useState(() => lsNum('pg_guest_session_coins'))
+  const [bonusTimer, setBonusTimer] = useState('--:--:--')
 
-  const loadGames = useCallback(async (signal) => {
-    setError(false)
+  const searchInputRef = useRef(null)
+  const gamesSecRef = useRef(null)
+  const searchJumpedRef = useRef(false)
+  const finishedPendingRef = useRef(false)
+  const countedRef = useRef(false)
+  const activeRef = useRef(null)
+  activeRef.current = active
+  const authRef = useRef(auth)
+  authRef.current = auth
+
+  /* ---------- data ---------- */
+  const loadGames = useCallback(async () => {
     try {
-      const r = await fetch('/api/play/play-page-games', { signal, cache: 'no-store' })
+      const r = await fetch('/api/play/play-page-games', { cache: 'no-store' })
       const d = await r.json()
-      if (!d.success) throw new Error('bad payload')
-      gamesCache = { featured: d.featured || [], promogames: d.promogames || [] }
-      setFeatured(gamesCache.featured)
-      setPromogames(gamesCache.promogames)
-    } catch (err) {
-      if (err?.name !== 'AbortError' && !gamesCache) setError(true)
-    } finally {
-      setLoading(false)
-    }
+      if (!d.success) throw new Error('bad response')
+      const list = [...(d.featured || []), ...(d.promogames || [])]
+      apiCache = list
+      setApiGames(list)
+    } catch { /* offline: hardcoded 48 still render */ }
   }, [])
 
-  useEffect(() => {
-    const ac = new AbortController()
-    loadGames(ac.signal)
-    return () => ac.abort()
-  }, [loadGames])
-
-  useEffect(() => {
-    // rAF-batched so layout is read at most once per frame
-    let ticking = false
-    const update = () => {
-      ticking = false
-      const pct = window.scrollY / (document.body.scrollHeight - window.innerHeight) * 100
-      document.documentElement.style.setProperty('--scroll-pct', `${pct}%`)
-    }
-    const onScroll = () => {
-      if (!ticking) { ticking = true; requestAnimationFrame(update) }
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  // Game iframe tells us when a guest logs in/registers → close the game,
-  // refresh counts, and celebrate the welcome bonus for fresh registrations.
-  // It also tells us when a finished game's continue/close button is pressed →
-  // close the popup instead of letting the iframe navigate to other pages.
-  useEffect(() => {
-    const onMsg = (e) => {
-      if (e.data?.type === 'pg:game-complete') {
-        setActiveGame(null)
-        loadGames()
-        return
+  const loadLeaderboard = useCallback(async () => {
+    try {
+      const r = await fetch('/api/leaderboard')
+      const d = await r.json()
+      if (d.success && Array.isArray(d.entries) && d.entries.length) {
+        setLbEntries([...d.entries].sort((a, b) => (b.total_pc || 0) - (a.total_pc || 0)))
       }
-      if (e.data?.type !== 'pg:auth') return
-      setActiveGame(null) // back to the arcade after "You're in!"
-      loadGames()
-      if (e.data.registered) setShowWelcome(true)
-    }
-    window.addEventListener('message', onMsg)
-    return () => window.removeEventListener('message', onMsg)
-  }, [loadGames])
+    } catch { /* fallback sample stays */ }
+  }, [])
 
-  const handlePlay = useCallback((game) => setActiveGame(game), [])
-  // Refreshing the underlying game counts in place (loadGames only setState's the
-  // numbers — the grid/modal never reload) right after switching or closing a game,
-  // so the "N plays" shown reflects the latest play.
-  const handleSwitch = useCallback((game) => { setActiveGame(game); loadGames() }, [loadGames])
-  const handleClose = useCallback(() => { setActiveGame(null); loadGames() }, [loadGames])
-
-  // Keep arcade grid fresh while a game modal is open
+  useEffect(() => { loadGames(); loadLeaderboard() }, [loadGames, loadLeaderboard])
+  useEffect(() => { const t = setTimeout(() => setSettled(true), 950); return () => clearTimeout(t) }, [])
+  /* Daily bonus countdown to midnight (approved desktop hero strip). */
   useEffect(() => {
-    if (!activeGame) return
-    const interval = setInterval(() => loadGames(), 15000)
-    return () => clearInterval(interval)
-  }, [activeGame, loadGames])
+    const tick = () => {
+      const now = new Date(); const end = new Date(now); end.setHours(24, 0, 0, 0)
+      const sec = Math.max(0, Math.floor((end - now) / 1000))
+      const pad = n => String(n).padStart(2, '0')
+      setBonusTimer(`${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec % 3600 / 60))}:${pad(sec % 60)}`)
+    }
+    tick(); const id = setInterval(tick, 1000); return () => clearInterval(id)
+  }, [])
+  /* Arcade is always the dark Neon Arena, whatever the app theme is. */
+  useEffect(() => {
+    const prev = document.body.style.background
+    document.body.style.background = '#07040f'
+    return () => { document.body.style.background = prev }
+  }, [])
 
-  const allGames = [...featured, ...promogames]
+  /* Merge the hardcoded 48 with live API rows. A backend row's slug is
+     often a branded variant (e.g. "flappy-bird") while its category is
+     the canonical game key ("flappy"), so match in passes: exact slug,
+     then category (with backend aliases), then name. Each API row is
+     claimed by at most one tile; unclaimed tiles play through the
+     frontend synthetic fallback in PlayerPage. */
+  const games = useMemo(() => {
+    const CATEGORY_ALIASES = {
+      tictactoemultiplayer: 'tictactoemulti',
+      spotregistration: 'spotreg',
+      maze: 'classicmaze',
+      frustration: 'stressbuster',
+    }
+    const claimed = new Set()
+    const claim = g => { if (g) claimed.add(g.id ?? g); return g || null }
+    const unclaimed = g => g && !claimed.has(g.id ?? g)
+    const bySlug = new Map()
+    const byCategory = new Map()
+    const byName = new Map()
+    for (const g of apiGames) {
+      // House tiles only map to PromoGames' own games — never a branded
+      // client game that merely shares a category (e.g. a client quiz
+      // must not become the Quiz Battle tile).
+      if (g.game_type && g.game_type !== 'promogames') continue
+      if (g.client_slug && norm(g.client_slug) !== 'promogames') continue
+      if (g.slug && !bySlug.has(norm(g.slug))) bySlug.set(norm(g.slug), g)
+      const catKey = CATEGORY_ALIASES[norm(g.category)] || norm(g.category)
+      if (catKey && !byCategory.has(catKey)) byCategory.set(catKey, g)
+      if (g.name && !byName.has(norm(g.name))) byName.set(norm(g.name), g)
+    }
+    const tiles = GAMES48.map(([key, name, category, pc], idx) => (
+      { key, name, cat: category, pc, idx, api: null, plays: fallbackPlays(idx) }
+    ))
+    for (const pass of ['slug', 'category', 'name']) {
+      for (const tile of tiles) {
+        if (tile.api) continue
+        const candidate = pass === 'slug'
+          ? bySlug.get(norm(tile.key))
+          : pass === 'category'
+            ? byCategory.get(norm(tile.key))
+            : byName.get(norm(tile.name))
+        if (unclaimed(candidate)) tile.api = claim(candidate)
+      }
+    }
+    for (const tile of tiles) {
+      if (tile.api && tile.api.play_count != null) tile.plays = Number(tile.api.play_count) || 0
+    }
+    return tiles
+  }, [apiGames])
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const list = games.filter(g => (cat === 'All' || g.cat === cat) && (!q || g.name.toLowerCase().includes(q)))
+    if (sort === 'az') return [...list].sort((a, b) => a.name.localeCompare(b.name))
+    if (sort === 'pc') return [...list].sort((a, b) => b.pc - a.pc || a.idx - b.idx)
+    return list // Popular = mockup order (curated), as in the mockup
+  }, [games, cat, query, sort])
+
+  const countFor = c => (c === 'All' ? GAMES48.length : GAMES48.filter(g => g[2] === c).length)
+  const secTitle = query.trim() ? 'Search Results' : cat === 'All' ? 'All Games' : `${cat} Games`
+
+  /* ---------- sheet / login card plumbing (mockup transitions) ---------- */
+  const openSheet = useCallback((next, navKey) => {
+    setSheet(next)
+    if (navKey) setNav(navKey)
+    requestAnimationFrame(() => requestAnimationFrame(() => setSheetOn(true)))
+  }, [])
+  const closeSheet = useCallback(() => { setSheetOn(false); setNav('play') }, [])
+
+  const openLogin = useCallback(source => {
+    if (authRef.current.loggedIn) return
+    setLoginCard(source)
+    requestAnimationFrame(() => requestAnimationFrame(() => setLoginOn(true)))
+    setTimeout(() => document.getElementById('pg-login-primary')?.focus({ preventScroll: true }), 460)
+  }, [])
+  const hideLogin = useCallback(() => setLoginOn(false), [])
+  const dismissLogin = useCallback(() => {
+    hideLogin()
+    /* Maybe later on the auto reminder: stay quiet for the next 5
+       finished games, then remind once again (mockup rule). */
+    setLoginCard(prev => {
+      if (prev === 'auto' && !authRef.current.loggedIn) {
+        localStorage.setItem('pg_guest_since_prompt', '0')
+        localStorage.setItem('pg_guest_next_prompt_after', '5')
+      }
+      return prev
+    })
+  }, [hideLogin])
+
+  useEffect(() => {
+    if (location.state?.welcomeBonus === true) {
+      setAuth(readAuth())
+      promo?.refresh?.()
+      setLoginCard('welcome')
+      requestAnimationFrame(() => requestAnimationFrame(() => setLoginOn(true)))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /* Scroll lock while a sheet / login card is up (mockup body.lock). */
+  useEffect(() => {
+    if (!sheetOn && !loginOn) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = prev }
+  }, [sheetOn, loginOn])
+
+  useEffect(() => {
+    const onKey = e => {
+      if (e.key !== 'Escape') return
+      if (loginOn) dismissLogin()
+      else if (sheetOn) closeSheet()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [loginOn, sheetOn, dismissLogin, closeSheet])
+
+  /* ---------- guest reminder: after 1 finished game, snooze 5 ---------- */
+  const countFinishedGame = useCallback(() => {
+    if (countedRef.current) return
+    countedRef.current = true
+    finishedPendingRef.current = false
+    const total = lsNum('pg_guest_games') + 1
+    localStorage.setItem('pg_guest_games', String(total))
+    setGamesFinished(total)
+    if (authRef.current.loggedIn) return
+    const coins = lsNum('pg_guest_session_coins') + 10
+    localStorage.setItem('pg_guest_session_coins', String(coins))
+    setSessionCoins(coins)
+    const since = lsNum('pg_guest_since_prompt') + 1
+    const nextAfter = lsNum('pg_guest_next_prompt_after', 1) || 1
+    localStorage.setItem('pg_guest_since_prompt', String(since))
+    if (since >= nextAfter) {
+      /* Remind once the player is back on the arcade, never mid-game. */
+      setTimeout(() => {
+        if (!authRef.current.loggedIn && !activeRef.current) openLogin('auto')
+      }, 650)
+    }
+  }, [openLogin])
+
+  useEffect(() => {
+    const onMessage = e => {
+      const type = e.data?.type
+      if (type === 'pg:game-complete') {
+        /* PlayerPage sends this when a finished game is closed from its
+           thank-you screen — that is the "1 finished game" moment. */
+        setActive(null)
+        loadGames()
+        countFinishedGame()
+      } else if (type === 'pg:promocoins:reward') {
+        finishedPendingRef.current = true
+      } else if (type === 'pg:auth') {
+        setActive(null)
+        setAuth(readAuth())
+        loadGames()
+        promo?.refresh?.()
+        if (e.data.registered) {
+          setLoginCard('welcome')
+          requestAnimationFrame(() => requestAnimationFrame(() => setLoginOn(true)))
+        }
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadGames, countFinishedGame])
+
+  const closeGameModal = useCallback(() => {
+    setActive(null)
+    loadGames()
+    /* Closed by hand after a backend-confirmed finish: still counts.
+       Closed without finishing: no count, no reminder. */
+    if (finishedPendingRef.current) countFinishedGame()
+  }, [loadGames, countFinishedGame])
+
+  /* ---------- play ---------- */
+  const toModalGame = g => g.api
+    ? {
+        ...g.api,
+        key: g.key,
+        synthetic: false,
+        name: g.api.name || g.name,
+        category: g.api.category || g.cat,
+        play_count: g.plays,
+      }
+    : {
+        /* No backend row: PlayerPage synthesizes this game frontend-only.
+           The pg- id marks it synthetic so GameModal skips play-count /
+           score API calls that would 404 against a non-existent row. */
+        id: `pg-${g.key}`,
+        key: g.key,
+        synthetic: true,
+        name: g.name,
+        slug: g.key,
+        client_slug: '',
+        category: g.cat,
+        play_count: g.plays,
+      }
+
+  const playGame = g => {
+    closeSheet()
+    finishedPendingRef.current = false
+    countedRef.current = false
+    setActive(toModalGame(g))
+  }
+  const spinGame = games.find(g => g.key === 'spin')
+
+  /* ---------- search (mockup expanding navbar search) ---------- */
+  const openSearch = () => {
+    setClearVisible(true)
+    setSearchOpen(true)
+    requestAnimationFrame(() => {
+      const input = searchInputRef.current
+      if (!input) return
+      try { input.focus({ preventScroll: true }) } catch { input.focus() }
+      const end = input.value.length
+      try { input.setSelectionRange(end, end) } catch { /* noop */ }
+    })
+  }
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    setTimeout(() => setClearVisible(false), 430)
+    if (document.activeElement === searchInputRef.current) searchInputRef.current.blur()
+    searchJumpedRef.current = false
+  }, [])
+  const onSearchChange = value => {
+    setQuery(value)
+    if (!value.trim()) { searchJumpedRef.current = false; return }
+    if (!searchJumpedRef.current && gamesSecRef.current) {
+      const secY = gamesSecRef.current.getBoundingClientRect().top + window.scrollY
+      if (window.scrollY > secY + 240) {
+        searchJumpedRef.current = true
+        gamesSecRef.current.scrollIntoView({ behavior: 'smooth' })
+      }
+    }
+  }
+  const clearFilters = () => {
+    setQuery('')
+    setCat('All')
+    searchJumpedRef.current = false
+    closeSearch()
+  }
+
+  /* ---------- nav actions ---------- */
+  const goPlay = () => { closeSheet(); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const openLeaderboard = () => { loadLeaderboard(); openSheet({ type: 'lb' }, 'lb') }
+  const openProfile = () => openSheet({ type: 'profile' }, 'profile')
+  const loginButtonTap = () => { if (auth.loggedIn) openProfile(); else openLogin('manual') }
+  const logout = () => {
+    ;['playerToken', 'playerUser'].forEach(k => { localStorage.removeItem(k); sessionStorage.removeItem(k) })
+    setAuth(readAuth())
+    promo?.refresh?.()
+    closeSheet()
+  }
+
+  /* ---------- leaderboard rows ---------- */
+  const lbRows = lbEntries
+    ? lbEntries.slice(0, 8).map((e, i) => ({ name: e.player_name || 'Player', score: e.total_pc || 0, rank: e.rank || i + 1, id: e.id, email: e.email }))
+    : LB_FALLBACK.map(([name, score], i) => ({ name, score, rank: i + 1 }))
+  const me = lbEntries && auth.player
+    ? lbEntries.find(e => e.id === auth.player.id || (auth.player.email && e.email === auth.player.email))
+    : null
+  const youRank = me ? (me.rank || lbEntries.indexOf(me) + 1) : lbEntries ? '—' : 24
+  const youScore = me ? (me.total_pc || 0) : (balance ?? sessionCoins)
+  const youName = auth.loggedIn ? (auth.player?.name || 'Player') : 'You · Guest'
+  const youAvatar = auth.loggedIn ? initials(auth.player?.name || 'Player') : 'You'
+
+  const lbScore = n => (
+    <span className="lbScore"><img src="/redesign/promocoin.webp" alt="" />{fmt(n)}</span>
+  )
+  const lbSpot = (i, cls) => lbRows[i] ? (
+    <div className={`lbSpot ${cls}`} key={cls}>
+      <div className="lbAvatar">{initials(lbRows[i].name)}</div>
+      <div className="lbName">{lbRows[i].name}</div>
+      {lbScore(lbRows[i].score)}
+      <div className="lbBar">{i + 1}</div>
+    </div>
+  ) : null
+
+  const sheetGame = sheet?.type === 'game' ? games.find(g => g.key === sheet.game.key) || sheet.game : null
+  const playerFirst = auth.player?.name?.split(' ')[0] || 'Player'
 
   return (
-    <>
-      <style>{CSS}</style>
-      <MascotBubble />
-      <MascotCursor />
-      <div className="arc-scroll-bar" />
+    <div className="pgx">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@800;900&display=swap" />
+      <div className="wrap">
+        {/* ===== Pill navbar ===== */}
+        <div className={`topbar${searchOpen ? ' search-open' : ''}`} id="topbar">
+          <button type="button" className="logo" onClick={() => navigate('/')} aria-label="PromoGames home">
+            <i><PlayIcon /></i>Promo<em>Games</em>
+          </button>
+          <div className={`navSearch${query ? ' hasQ' : ''}`} role="search">
+            <button
+              type="button"
+              className="navSearchBtn"
+              aria-label={searchOpen ? 'Close search' : 'Search games'}
+              aria-expanded={searchOpen}
+              aria-controls="pg-search-input"
+              onPointerDown={e => e.preventDefault()}
+              onClick={() => (searchOpen ? closeSearch() : openSearch())}
+            >
+              <SearchIcon />
+            </button>
+            <input
+              id="pg-search-input"
+              ref={searchInputRef}
+              type="search"
+              placeholder="Search games..."
+              aria-label="Search games"
+              autoComplete="off"
+              enterKeyHint="search"
+              tabIndex={searchOpen ? 0 : -1}
+              value={query}
+              onChange={e => onSearchChange(e.target.value)}
+              onBlur={() => setTimeout(() => {
+                if (document.activeElement !== searchInputRef.current && !searchInputRef.current?.value) closeSearch()
+              }, 150)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') closeSearch()
+                else if (e.key === 'Escape') { if (query) onSearchChange(''); closeSearch() }
+              }}
+            />
+            <button
+              type="button"
+              className="navSearchClear"
+              aria-label={query ? 'Clear search' : 'Close search'}
+              tabIndex={searchOpen ? 0 : -1}
+              hidden={!clearVisible}
+              onPointerDown={e => e.preventDefault()}
+              onClick={() => { if (query) { onSearchChange(''); searchInputRef.current?.focus() } else closeSearch() }}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+          {auth.loggedIn && (
+            <div className="coins" aria-label={`PromoCoins balance ${fmt(balance ?? 0)}`}>
+              <img src="/redesign/promocoin.webp" alt="" /><span className="balNum">{fmt(balance ?? 0)}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            className={`login${auth.loggedIn ? ' logged' : ''}`}
+            onClick={loginButtonTap}
+            aria-label={auth.loggedIn ? 'Open your profile' : 'Log in'}
+          >
+            {auth.loggedIn ? <><span className="avatarDot">{initials(auth.player?.name || 'Player')}</span>{playerFirst}</> : 'Log in'}
+          </button>
+        </div>
 
-      <PlayerNavbar />
+        {/* ===== Hero ===== */}
+        <section className="heroA">
+          <div className="txt">
+            <h2>Play.<br /><span>Earn.</span><br />Redeem.</h2>
+            <p>Play quick games, climb the leaderboard and unlock daily rewards.</p>
+            <div className="heroStats">
+              <span><b>48</b> games to play</span>
+              <span><img src="/redesign/promocoin.webp" alt="" /><b>+10</b> on every win</span>
+              <span>New rewards daily</span>
+            </div>
+          </div>
+          <img className="art" src="/redesign/mascot.webp" alt="PromoGames mascot" />
+          <img className="heroCoin c1" src="/redesign/promocoin.webp" alt="" />
+          <img className="heroCoin c2" src="/redesign/promocoin.webp" alt="" />
+          <img className="heroCoin c3" src="/redesign/promocoin.webp" alt="" />
+          <div className="ctaRow">
+            <button type="button" className="btnP" onClick={() => gamesSecRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+              <PlayIcon />Start Playing
+            </button>
+            <button type="button" className="btnG" onClick={() => spinGame && openSheet({ type: 'game', game: spinGame })}>Daily Spin</button>
+          </div>
+          <div className="heroStrip">
+            <div>
+              <div className="stripLabel"><PlayIcon />Trending now</div>
+              <div className="trendRow">
+                {['quiz', 'spin', 'ludo'].map(key => {
+                  const g = games.find(x => x.key === key)
+                  return g ? (
+                    <button key={key} type="button" className="trendTile" onClick={() => openSheet({ type: 'game', game: g })}>
+                      <img className="th" src={`/approved-thumbnails/${g.key}.jpg`} alt={g.name} />
+                      <span className="tt"><span className="tn">{g.name}</span><span className="tc"><img src="/redesign/promocoin.webp" alt="" />+{g.pc}</span></span>
+                    </button>
+                  ) : null
+                })}
+              </div>
+            </div>
+            <div>
+              <div className="stripLabel gold"><TrophyIcon />Top player</div>
+              <button type="button" className="topPlayer" onClick={openLeaderboard}>
+                <span className="lbAvatar">{lbRows[0] ? initials(lbRows[0].name) : '—'}</span>
+                <span><span className="tpName">{lbRows[0]?.name || '—'}</span><span className="tpScore"><img src="/redesign/promocoin.webp" alt="" />{fmt(lbRows[0]?.score || 0)} coins</span></span>
+              </button>
+            </div>
+            <div>
+              <div className="stripLabel gold">Daily bonus</div>
+              <button type="button" className="dailyBonus" onClick={loginButtonTap}>
+                <img src="/redesign/promocoin.webp" alt="" />
+                <span><span className="dbAmt">+100 PromoCoins</span><span className="dbSub">Resets in <b>{bonusTimer}</b></span></span>
+              </button>
+            </div>
+          </div>
+        </section>
 
-      <GuestGuide
-        ready={!loading && promogames.length > 0 && !activeGame}
-        sampleGame={promogames[0] || featured[0]}
-        onPlay={handlePlay}
-      />
+        {/* ===== Category chips (one row, horizontal scroll, counts) ===== */}
+        <div className="chips">
+          {CATS.map(c => (
+            <button
+              key={c}
+              type="button"
+              className={`chip${cat === c ? ' on' : ''}`}
+              onClick={e => {
+                setCat(c)
+                e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+              }}
+            >
+              {c}<span className="chipN">{countFor(c)}</span>
+            </button>
+          ))}
+        </div>
 
-      <div className="arc-content">
-        {loading ? (
-          <div className="arc-loading"><LogoLoader size={24} /> Loading games…</div>
-        ) : (
+        {/* ===== Section head + sort ===== */}
+        <div className="sec" id="gamesSec" ref={gamesSecRef}>
+          <h2>{secTitle}</h2>
+          <span>{shown.length}{shown.length === 1 ? ' GAME' : ' GAMES'}</span>
+          <div className="spacer" />
+          <div className="sortBar" role="group" aria-label="Sort games">
+            <button type="button" className={sort === 'pop' ? 'on' : ''} onClick={() => setSort('pop')}>Popular</button>
+            <button type="button" className={sort === 'az' ? 'on' : ''} onClick={() => setSort('az')}>A-Z</button>
+          </div>
+        </div>
+
+        {/* ===== Games grid (always 48) ===== */}
+        <div className={`gridA${settled ? ' settled' : ''}`} id="grid">
+          {shown.map((g, i) => (
+            <button
+              key={g.key}
+              type="button"
+              className="tile"
+              style={{ animationDelay: `${Math.min(g.idx * 22, 380)}ms` }}
+              onClick={() => openSheet({ type: 'game', game: g })}
+              aria-label={`Open ${g.name}`}
+            >
+              <span className="thumbWrap">
+                <img className="thumb" src={`/approved-thumbnails/${g.key}.jpg`} alt={g.name} loading={i < 12 ? 'eager' : 'lazy'} decoding="async" width="512" height="512" />
+                {HOT.has(g.key) && <span className="hotTag">HOT</span>}
+                <span className="pc"><img src="/redesign/promocoin.webp" alt="" />+{g.pc}</span>
+                <span className="playFab"><PlayIcon /></span>
+              </span>
+              <span className="name">{g.name}</span>
+              <span className="meta">
+                <i style={{ background: CATCOL[g.cat] }} />{g.cat}<span className="sep" /><PlayIcon /><span className="pn">{fmt(g.plays)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="empty" style={{ display: shown.length ? 'none' : 'block' }}>
+          <b>No games found</b>Try another search or category.<br />
+          <button type="button" onClick={clearFilters}>Clear filters</button>
+        </div>
+
+        {/* ===== Floating bottom nav ===== */}
+        <nav className="bottomnav" aria-label="Arcade">
+          <button type="button" className={nav === 'play' ? 'on' : ''} onClick={goPlay}><PlayIcon />Play</button>
+          <button type="button" className={nav === 'lb' ? 'on' : ''} onClick={openLeaderboard}><TrophyIcon />Leaderboard</button>
+          <button type="button" className={nav === 'profile' ? 'on' : ''} onClick={openProfile}><ProfileIcon />Profile</button>
+        </nav>
+      </div>
+
+      {/* ===== Bottom sheet: game / leaderboard / profile ===== */}
+      <div className={`scrim${sheetOn ? ' on' : ''}`} aria-hidden="true" onClick={closeSheet} />
+      <div
+        className={`sheet${sheet?.type === 'lb' ? ' lb' : ''}${sheetOn ? ' on' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-hidden={!sheetOn}
+        aria-label={sheet?.type === 'lb' ? 'Leaderboard' : sheet?.type === 'profile' ? 'Profile' : sheetGame?.name || 'Game'}
+      >
+        {sheet && (
           <>
-            {/* FEATURED */}
-            {featured.length > 0 && (
-              <section className="arc-featured">
-                <div className="arc-container">
-                  <div className="arc-section-head">
-                    <h2 className="arc-section-title">Featured Games</h2>
-                    <a href="#all-games" className="arc-view-all">
-                      View All <ChevronRight />
-                    </a>
-                  </div>
-                  <div className="arc-featured-scroll" ref={featuredRef}>
-                    {featured.map((game, i) => {
-                      const hasThumb = game.thumbnail_url || game.game_logo_url || game.bg_image_url
-                      return (
-                        <div
-                          className="arc-featured-card" key={game.id}
-                          role="button" tabIndex={0} aria-label={`Play ${game.name}`}
-                          onClick={() => handlePlay(game)}
-                          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handlePlay(game) } }}
-                        >
-                          <div className="arc-featured-thumb">
-                            {hasThumb
-                              ? <img src={hasThumb} alt={game.name} loading="lazy" />
-                              : <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', fontSize:44, background:'linear-gradient(150deg,rgba(146,16,246,0.35),rgba(97,4,151,0.18))' }}>🎮</div>
-                            }
-                          </div>
-                          <div className="arc-featured-info">
-                            <div className="arc-featured-name">{game.name}</div>
-                            <div className="arc-featured-meta">
-                              <span className="arc-featured-cat">{game.category || 'Quiz'}</span>
-                              <span>{(game.play_count || 0).toLocaleString()} plays</span>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
+            <div className="grab" />
+            <button type="button" className="sheetX" onClick={closeSheet} aria-label="Close"><CloseIcon /></button>
+            {sheet.type === 'game' && sheetGame && (
+              <>
+                <div className="sheetTop">
+                  <img className="cover" src={`/approved-thumbnails/${sheetGame.key}.jpg`} alt={sheetGame.name} />
+                  <div>
+                    <h3>{sheetGame.name.toUpperCase()}</h3>
+                    <div className="catline">{sheetGame.cat} · Free to play</div>
+                    <div className="playsline"><PlayIcon /> {fmt(sheetGame.plays)} plays · No download</div>
+                    <span className="rewardChip"><img src="/redesign/promocoin.webp" alt="" />Win +{sheetGame.pc} PromoCoins</span>
                   </div>
                 </div>
-              </section>
+                <p className="desc">{DESC_OVERRIDE[sheetGame.key] || DESC[sheetGame.cat]}</p>
+                <p className="how"><b>How to play:</b> {HOW[sheetGame.key]}</p>
+                <button type="button" className="btnP" onClick={() => playGame(sheetGame)}><PlayIcon />Play Now</button>
+              </>
             )}
-
-            {/* ALL GAMES */}
-            <section className="arc-grid-section" id="all-games">
-              <div className="arc-container">
-                <div className="arc-grid-head">
-                  <div className="arc-grid-label">
-                    All Games
-                    <span className="arc-grid-count">{allGames.length} games</span>
+            {sheet.type === 'lb' && (
+              <>
+                <div className="lbHead">
+                  <div className="lbIc"><TrophyIcon /></div>
+                  <div><h3>LEADERBOARD</h3><p>Top PromoCoin earners this week</p></div>
+                </div>
+                <div className="lbPodium">{lbSpot(1, 'p2')}{lbSpot(0, 'p1')}{lbSpot(2, 'p3')}</div>
+                {lbRows.slice(3).map((row, i) => (
+                  <div className="lbRow" key={`${row.name}-${i}`}>
+                    <span className="lbRank">{i + 4}</span>
+                    <div className="lbAvatar">{initials(row.name)}</div>
+                    <div className="lbName">{row.name}</div>
+                    {lbScore(row.score)}
+                  </div>
+                ))}
+                <div className="lbRow you">
+                  <span className="lbRank">{youRank}</span>
+                  <div className="lbAvatar">{youAvatar}</div>
+                  <div className="lbName">{youName}</div>
+                  {lbScore(youScore)}
+                </div>
+              </>
+            )}
+            {sheet.type === 'profile' && (
+              <>
+                <div className="profileHead">
+                  <div className="profileAvatar">{auth.loggedIn ? initials(auth.player?.name || 'Player') : 'G'}</div>
+                  <div>
+                    <h3>{auth.loggedIn ? (auth.player?.name || 'PLAYER').toUpperCase() : 'GUEST'}</h3>
+                    <p>{auth.loggedIn ? 'Logged in · progress saved' : 'Playing as guest · progress not saved'}</p>
                   </div>
                 </div>
-
-                {allGames.length === 0 ? (
-                  <div className="arc-empty">
-                    <div className="arc-empty-ico">🎮</div>
-                    <div className="arc-empty-txt">
-                      {error ? 'Couldn\'t load games.' : 'No games are live right now — check back soon!'}
-                      {error && (
-                        <><br /><button onClick={() => loadGames()} style={{
-                          marginTop: 14, padding: '10px 22px', border: 'none', borderRadius: 10,
-                          background: 'linear-gradient(135deg, #9210f6, #610497)', color: '#fff',
-                          fontFamily: "'DM Sans', sans-serif", fontSize: 13.5, fontWeight: 700,
-                          cursor: 'pointer',
-                        }}>Retry</button></>
-                      )}
-                    </div>
+                <div className="profileStats">
+                  <div className="profileStat"><small>PromoCoins</small><b className="gold">{fmt(balance ?? sessionCoins)}</b></div>
+                  <div className="profileStat"><small>Games finished</small><b>{gamesFinished}</b></div>
+                </div>
+                <p className="profileNote">
+                  {auth.loggedIn
+                    ? 'Your PromoCoins, progress and leaderboard place are saved to your account.'
+                    : 'Log in to save your PromoCoins and progress — and claim 100 PromoCoins as a bonus.'}
+                </p>
+                {auth.loggedIn ? (
+                  <div className="profileActions">
+                    <button type="button" className="btnGhostWide" onClick={() => navigate('/player/dashboard')}>My Dashboard</button>
+                    <button type="button" className="btnGhostWide" onClick={logout}>Log out</button>
                   </div>
                 ) : (
-                  <div className="pg-grid">
-                    {allGames.slice(0, 11).map((game, i) => (
-                      <PlayTile key={game.id} game={game} sizeClass={HERO_SIZES[i]} delay={Math.min(i * 45, 360)} onPlay={handlePlay} eager={i < 4} />
-                    ))}
-                    {allGames.slice(11).map((game, i) => (
-                      <PlayTile key={game.id} game={game} sizeClass="pg-rest" delay={Math.min(i * 25, 280)} onPlay={handlePlay} />
-                    ))}
-                  </div>
+                  <button type="button" className="btnP" onClick={() => { closeSheet(); setTimeout(() => openLogin('manual'), 120) }}>
+                    Log in &amp; claim 100
+                  </button>
                 )}
-              </div>
-            </section>
+              </>
+            )}
           </>
         )}
       </div>
 
-      {activeGame && (
+      {/* ===== Guest login reminder / welcome card (mockup) ===== */}
+      <div
+        className={`loginScrim${loginOn ? ' on' : ''}`}
+        aria-hidden={!loginOn}
+        onClick={e => { if (e.target === e.currentTarget) dismissLogin() }}
+      >
+        {loginCard && (
+          <div className="loginCard" role="dialog" aria-modal="true" aria-labelledby="pg-login-title">
+            <button type="button" className="loginX" onClick={dismissLogin} aria-label="Close"><CloseIcon /></button>
+            {loginCard === 'welcome' ? (
+              <>
+                <div className="successMark"><CheckIcon /></div>
+                <span className="loginBonus"><img src="/redesign/promocoin.webp" alt="" />+100 PromoCoins added</span>
+                <h3 id="pg-login-title">You’re in!</h3>
+                <p>Your PromoCoins and progress will now be saved. Your 100 PromoCoins login bonus is in your balance.</p>
+                <div className="loginMeta">
+                  <span>Balance <b>{balance != null ? fmt(balance) : '—'}</b></span>
+                  <span>Progress <b>saved</b></span>
+                </div>
+                <button type="button" className="btnP" id="pg-login-primary" onClick={hideLogin}>Continue playing</button>
+              </>
+            ) : (
+              <>
+                <div className="loginArt"><img src="/redesign/mascot.webp" alt="PromoGames mascot" /></div>
+                <span className="loginBonus"><img src="/redesign/promocoin.webp" alt="" />+100 PromoCoins bonus</span>
+                <h3 id="pg-login-title">Your progress isn’t saved yet</h3>
+                <p>
+                  You’re playing as a guest, so your PromoCoins and game progress won’t be saved.
+                  Log in to keep them — and claim <b style={{ color: '#f5c842' }}>100 PromoCoins</b> as a bonus.
+                </p>
+                <div className="loginMeta">
+                  {sessionCoins > 0
+                    ? <span>Earned as guest <b>+{fmt(sessionCoins)}</b></span>
+                    : <span>Guest progress <b>not saved</b></span>}
+                  <span>Login bonus <b>+100</b></span>
+                </div>
+                <button type="button" className="btnP" id="pg-login-primary" onClick={() => navigate('/login')}>
+                  Log in &amp; claim 100
+                </button>
+                <button type="button" className="loginLater" onClick={dismissLogin}>Maybe later</button>
+                <p className="loginFine">No pressure — keep playing as a guest if you prefer.</p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ===== Full OG game ===== */}
+      {active && (
         <GameModal
-          game={activeGame}
-          allGames={allGames}
-          onClose={handleClose}
-          onSwitch={handleSwitch}
-          isLoggedIn={!!(localStorage.getItem('playerToken') || sessionStorage.getItem('playerToken'))}
+          game={active}
+          allGames={games.map(toModalGame)}
+          onClose={closeGameModal}
+          onSwitch={g => setActive(g)}
+          isLoggedIn={auth.loggedIn}
         />
       )}
-
-      {showWelcome && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 9000,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'rgba(5,2,12,0.85)', backdropFilter: 'blur(12px)',
-          animation: 'gmFadeIn 0.2s ease both',
-        }}>
-          <div style={{
-            background: 'linear-gradient(160deg, #0d0820, #12082a)',
-            border: '1px solid rgba(146,16,246,0.3)',
-            borderRadius: 24, padding: '48px 40px 36px',
-            maxWidth: 420, width: '90%', textAlign: 'center',
-            boxShadow: '0 0 60px rgba(146,16,246,0.15), 0 24px 80px rgba(0,0,0,0.5)',
-            animation: 'gmSlideUp 0.3s cubic-bezier(0.22,1,0.36,1) both',
-          }}>
-            <div style={{ fontSize: 56, marginBottom: 12 }}>🎉</div>
-            <h2 style={{
-              fontFamily: "'Bebas Neue', sans-serif", fontSize: 32,
-              color: '#fff', letterSpacing: 2, marginBottom: 8,
-            }}>Welcome Aboard!</h2>
-            <p style={{
-              fontFamily: "'DM Sans', sans-serif", fontSize: 15,
-              color: 'rgba(255,255,255,0.7)', lineHeight: 1.7, marginBottom: 24,
-            }}>
-              You've earned a bonus of{' '}
-              <strong style={{ color: '#f5c842' }}>100 Promo Coins!</strong>
-              {' '}Play more and earn more!
-            </p>
-            <button onClick={() => setShowWelcome(false)} style={{
-              width: '100%', padding: '14px 24px',
-              fontFamily: "'DM Sans', sans-serif", fontSize: 15, fontWeight: 700,
-              color: '#fff', border: 'none', borderRadius: 14, cursor: 'pointer',
-              background: 'linear-gradient(135deg, #9210f6, #610497)',
-              boxShadow: '0 4px 20px rgba(146,16,246,0.35)',
-              transition: 'all 0.2s ease',
-            }}
-              onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 6px 28px rgba(146,16,246,0.5)'; e.currentTarget.style.transform = 'translateY(-1px)' }}
-              onMouseLeave={e => { e.currentTarget.style.boxShadow = '0 4px 20px rgba(146,16,246,0.35)'; e.currentTarget.style.transform = 'none' }}
-            >
-              Let's Play!
-            </button>
-          </div>
-        </div>
-      )}
-    </>
+    </div>
   )
 }

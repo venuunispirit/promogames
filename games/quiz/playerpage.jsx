@@ -1,5 +1,47 @@
-import renderMedia, { isVideoUrl } from '../../apps/frontend/src/components/renderMedia'
+import { useEffect, useState } from 'react'
+import renderMedia, { isVideoUrl, normalizeMediaUrl } from '../../apps/frontend/src/components/renderMedia'
+
 import { inAnim } from '../../apps/frontend/src/components/animations'
+
+// --- Readable-text guard -------------------------------------------------
+// Question/option colours come from game settings and can be white-on-white
+// (e.g. white question_color on the near-white card, or white text over a
+// light / slow / broken background image). Keep the configured colour only
+// when it actually contrasts with the surface behind it; otherwise fall
+// back to whichever of dark/light reads better on that surface.
+const NAMED = { white:[255,255,255], black:[0,0,0], transparent:null }
+function parseColor(c) {
+  if (!c || typeof c !== 'string') return null
+  const v = c.trim().toLowerCase()
+  if (v in NAMED) return NAMED[v]
+  const hex = v.match(/^#([0-9a-f]{3,8})$/)
+  if (hex) {
+    let h = hex[1]
+    if (h.length === 3 || h.length === 4) h = h.split('').map((ch) => ch + ch).join('')
+    if (h.length >= 6) return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))
+    return null
+  }
+  const rgb = v.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/)
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]
+  return null // gradients / unknown: caller keeps the configured colour
+}
+function luminance([r, g, b]) {
+  const f = (n) => { const s = n / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4) }
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+function readableTextColor(preferred, surface) {
+  const bg = parseColor(surface)
+  if (!bg) return preferred || '#1a1a2e'
+  const bgL = luminance(bg)
+  const ratio = (fg) => {
+    const l = luminance(fg)
+    return (Math.max(l, bgL) + 0.05) / (Math.min(l, bgL) + 0.05)
+  }
+  const fg = parseColor(preferred)
+  if (fg && ratio(fg) >= 4.5) return preferred
+  return ratio([26, 26, 46]) >= ratio([255, 255, 255]) ? '#1a1a2e' : '#ffffff'
+}
+
 
 const OVERLAY_STYLES = `
   @keyframes flyFromBottom  { from { transform: translateY(110vh) scale(0.9); opacity:0 } to { transform: translateY(0) scale(1); opacity:1 } }
@@ -127,6 +169,21 @@ export default function QuizPlayerPage({
   const qlist = questions && questions.length ? questions : (game.questions || [])
   const question = qlist[currentQ]
   const poolLen = qlist.length
+  // Question image load state, keyed by URL so it resets per question.
+  // On error the whole image area collapses (no grey box); while loading a
+  // spinner shows instead of an empty grey area, so a slow image does not
+  // look like a hung page.
+  const [qImgState, setQImgState] = useState({ url: null, status: 'loading' })
+  const qImgStatus = qImgState.url === question?.question_image_url ? qImgState.status : 'loading'
+  // Warm the cache for this + the next question's image/bg so advancing
+  // does not wait on the network (perceived load).
+  useEffect(() => {
+    const urls = [qlist[currentQ], qlist[currentQ + 1]]
+      .flatMap((q) => [q?.question_image_url, q?.question_bg_image_url])
+      .filter((u) => u && !isVideoUrl(u))
+    urls.forEach((u) => { const img = new Image(); img.decoding = 'async'; img.src = normalizeMediaUrl(u) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentQ, poolLen])
   if (!question || !poolLen) {
     return (
       <div style={{ minHeight:'100dvh', display:'flex', alignItems:'center', justifyContent:'center', background:'#f4f4ff', fontFamily:'DM Sans, sans-serif' }}>
@@ -141,10 +198,19 @@ export default function QuizPlayerPage({
 
   const tpl = s.templateConfig || {}
   const progress = (currentQ / poolLen) * 100
-  const qBg = question.question_bg_image_url
-  const gameBg = s.bg_image_url
+  const qBg = normalizeMediaUrl(question.question_bg_image_url)
+  const gameBg = normalizeMediaUrl(s.bg_image_url)
   const bgStyle = getPageBg(qBg, gameBg, s.bg_color || '#f4f4ff')
   const hasBgImage = !!(qBg || gameBg)
+  // Forced readable card: with a bg image the card is dark glass (not
+  // translucent white), so white question text stays readable even if the
+  // image is light, still loading, or broken. Without one it stays
+  // near-white and the text colour is contrast-checked against it.
+  const cardSurface = hasBgImage ? '#14102a' : '#ffffff'
+  const questionTextColor = readableTextColor(
+    hasBgImage ? (question.question_color || '#ffffff') : (question.question_color || '#1a1a2e'),
+    cardSurface,
+  )
   const isOverlayActive = overlayState !== 'hidden'
   const qImgAnimKey = question.question_image_animation || 'float'
 
@@ -164,7 +230,7 @@ export default function QuizPlayerPage({
     const base = { borderColor, borderWidth, radius, gradient }
     if (!answered) {
       const ring = ringBorder(opt.option_bg_gradient || opt.option_color || optionBgColor, opt.option_border_gradient, borderWidth)
-      return { ring, bg: opt.option_bg_gradient || opt.option_color || optionBgColor, text: opt.option_text_color || optionTextColor, border: `${borderWidth}px solid ${borderColor||'transparent'}`, radius, gradient, shadow: '0 2px 8px rgba(0,0,0,0.1)', opacity: 1, scale: 'scale(1)' }
+      return { ring, bg: opt.option_bg_gradient || opt.option_color || optionBgColor, text: readableTextColor(opt.option_text_color || optionTextColor, opt.option_color || optionBgColor), border: `${borderWidth}px solid ${borderColor||'transparent'}`, radius, gradient, shadow: '0 2px 8px rgba(0,0,0,0.1)', opacity: 1, scale: 'scale(1)' }
     }
     const isRightWrong = question.question_type === 'right_wrong'
     const isSelected = currentSelectedOpt?.id === opt.id
@@ -174,7 +240,7 @@ export default function QuizPlayerPage({
       else return { bg: '#ef4444', text: '#fff', border: `${borderWidth}px solid #dc2626`, radius, gradient, shadow: 'none', opacity: 0.45, scale: 'scale(0.97)' }
     } else {
       if (isSelected) return { bg: primaryColor, text: '#fff', border: `${borderWidth}px solid ${primaryColor}`, radius, gradient, shadow: `0 4px 16px ${primaryColor}55`, opacity: 1, scale: 'scale(0.97)' }
-      return { bg: opt.option_bg_gradient || opt.option_color || '#1a1a2e', text: opt.option_text_color || '#ffffff', border: `${borderWidth}px solid ${borderColor||'transparent'}`, radius, gradient, shadow: '0 2px 8px rgba(0,0,0,0.1)', opacity: 0.5, scale: 'scale(1)' }
+      return { bg: opt.option_bg_gradient || opt.option_color || '#1a1a2e', text: readableTextColor(opt.option_text_color || '#ffffff', opt.option_color || '#1a1a2e'), border: `${borderWidth}px solid ${borderColor||'transparent'}`, radius, gradient, shadow: '0 2px 8px rgba(0,0,0,0.1)', opacity: 0.5, scale: 'scale(1)' }
     }
   }
 
@@ -184,6 +250,7 @@ export default function QuizPlayerPage({
       <div style={{
         height:'100dvh',maxHeight:'100dvh',overflow:'hidden',
         ...bgStyle,
+        backgroundColor: s.bg_color || (hasBgImage ? '#14102a' : '#f4f4ff'),
         display:'flex',flexDirection:'column',alignItems:'center',
         fontFamily:ff,position:'relative',
         paddingTop:'env(safe-area-inset-top)',paddingBottom:'env(safe-area-inset-bottom)',
@@ -204,7 +271,7 @@ export default function QuizPlayerPage({
             {renderMedia(overlayData.src, {
               width:'100vw',height:'100dvh',objectFit:'contain',display:'block',
               ...getOverlayImgStyle()
-            }, { autoPlay:true,muted:false,loop:false,controls:false })}
+            }, { autoPlay:true,muted:false,loop:false,controls:false,loading:'eager',fetchPriority:'high',preload:'auto' })}
             {showNextBtn && (
               <button onClick={() => flyOutRef.current?.()} style={{
                 position:'absolute',bottom:'calc(env(safe-area-inset-bottom) + 32px)',zIndex:1001,
@@ -224,18 +291,18 @@ export default function QuizPlayerPage({
         <div style={{ width:'100%',maxWidth:520,flex:1,minHeight:0,display:'flex',flexDirection:'column',boxSizing:'border-box',padding:'0 14px' }}>
           {s.show_progress !== 0 && (
             <div style={{ flexShrink:0,paddingTop:12,paddingBottom:10 }}>
-              <div style={{ display:'flex',justifyContent:'space-between',marginBottom:5,fontSize:12,color:hasBgImage?'rgba(255,255,255,0.9)':'#888',fontWeight:600 }}>
+              <div style={{ display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:5,fontSize:12,color:hasBgImage?'#fff':'#555',fontWeight:600,background:hasBgImage?'rgba(10,6,26,0.55)':'transparent',borderRadius:999,padding:hasBgImage?'5px 12px':'0 2px',backdropFilter:hasBgImage?'blur(8px)':'none',WebkitBackdropFilter:hasBgImage?'blur(8px)':'none' }}>
                 <span>Question {currentQ+1} of {poolLen}</span>
                 <div style={{ display:'flex',gap:12,alignItems:'center' }}>
                   {timeLeft!==null&&!answered&&(
-                    <span style={{ color:timeLeft<=5?'#ef4444':(hasBgImage?'rgba(255,255,255,0.9)':'#888'),fontWeight:700 }}>
+                    <span style={{ color:timeLeft<=5?'#ef4444':(hasBgImage?'#fff':'#555'),fontWeight:700 }}>
                       ⏱ {timeLeft}s
                     </span>
                   )}
                   <span>{Math.round(progress)}%</span>
                 </div>
               </div>
-              <div style={{ height:5,background:hasBgImage?'rgba(255,255,255,0.25)':'#e8e8f5',borderRadius:10,overflow:'hidden' }}>
+              <div style={{ height:5,background:hasBgImage?'rgba(10,6,26,0.45)':'#e8e8f5',borderRadius:10,overflow:'hidden' }}>
                 <div style={{ height:'100%',width:`${progress}%`,background:`linear-gradient(90deg, ${primaryColor}, ${primaryColor}bb)`,borderRadius:10,transition:'width 0.5s ease' }} />
               </div>
             </div>
@@ -243,13 +310,13 @@ export default function QuizPlayerPage({
 
           <div key={questionKey} style={{
             flex:1,minHeight:0,display:'flex',flexDirection:'column',
-            background:hasBgImage?'rgba(255,255,255,0.14)':'rgba(255,255,255,0.97)',
+            background:hasBgImage?'rgba(16,10,38,0.78)':'rgba(255,255,255,0.97)',
             backdropFilter:'blur(20px)',WebkitBackdropFilter:'blur(20px)',
-            borderRadius:22,border:hasBgImage?'1px solid rgba(255,255,255,0.3)':'1px solid rgba(0,0,0,0.06)',
+            borderRadius:22,border:hasBgImage?'1px solid rgba(255,255,255,0.22)':'1px solid rgba(0,0,0,0.06)',
             boxShadow:hasBgImage?'0 8px 40px rgba(0,0,0,0.28)':'0 8px 40px rgba(0,0,0,0.12)',
             animation:'questionEnter 0.4s cubic-bezier(0.34,1.3,0.64,1)',marginBottom:12,overflow:'hidden',boxSizing:'border-box',
           }}>
-            {question.question_image_url && (() => {
+            {question.question_image_url && qImgStatus !== 'error' && (() => {
               const idleAnimDef = qImgAnimKey!=='none' ? (() => {
                 const map = {
                   float:'qImgFloat 3s ease-in-out infinite',breathe:'qImgBreathe 2.8s ease-in-out infinite',
@@ -273,15 +340,25 @@ export default function QuizPlayerPage({
               return (
                 <div ref={qImgWrapRef} style={{
                   flex:1,minHeight:0,display:'flex',alignItems:'center',justifyContent:'center',
-                  padding:'14px 14px 0',background:hasBgImage?'rgba(0,0,0,0.10)':'rgba(0,0,0,0.03)',
+                  padding:'14px 14px 0',background:'transparent',
                   overflow:'hidden',position:'relative',boxSizing:'border-box',
                 }}>
                   {renderMedia(question.question_image_url, {
                     width:'100%',height:'100%',objectFit:'contain',display:'block',borderRadius:10,
                     animation:combinedAnim,transformOrigin:'center center',
                   }, { autoPlay:true,muted:false,loop:false,playsInline:true,
+                    loading:'eager',fetchPriority:'high',preload:'auto',
+                    onLoad:()=>setQImgState((prev)=>prev.url===question.question_image_url&&prev.status==='loaded'?prev:{ url:question.question_image_url, status:'loaded' }),
+                    onError:()=>setQImgState({ url:question.question_image_url, status:'error' }),
                     onTimeUpdate:(e)=>{ const v=e.currentTarget; if(v.currentTime>=7){try{v.pause()}catch{}} }
                   })}
+                  {qImgStatus === 'loading' && !isVideoUrl(question.question_image_url) && (
+                    <div aria-hidden="true" style={{
+                      position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',pointerEvents:'none',
+                    }}>
+                      <span style={{ width:30,height:30,border:`3px solid ${primaryColor}33`,borderTopColor:primaryColor,borderRadius:'50%',animation:'spin 0.8s linear infinite',display:'inline-block' }} />
+                    </div>
+                  )}
                   {Boolean(game?.settings?.enable_mascot)&&(
                     <img src="/mascot.png.png" alt="Mascot" style={{
                       position:'absolute',right:10,bottom:10,width:64,height:'auto',zIndex:5,
@@ -295,9 +372,9 @@ export default function QuizPlayerPage({
 
             <div style={{ flexShrink:0,display:'flex',flexDirection:'column',padding:'12px 14px 14px',gap:10,boxSizing:'border-box' }}>
               <h2 style={{
-                color:hasBgImage?'#fff':(question.question_color||'#1a1a2e'),
+                color:questionTextColor,
                 fontSize:'clamp(13px,3.8vw,18px)',lineHeight:1.4,textAlign:'center',
-                fontFamily:ff,margin:0,textShadow:hasBgImage?'0 1px 4px rgba(0,0,0,0.4)':'none',
+                fontFamily:ff,margin:0,textShadow:hasBgImage?'0 1px 4px rgba(0,0,0,0.45)':'none',
                 fontWeight:700,animation:'questionEnter 0.45s 0.1s both ease',
               }}>
                 {question.question_text}
@@ -376,7 +453,7 @@ export default function QuizPlayerPage({
                           WebkitTapHighlightColor:'transparent',userSelect:'none',WebkitUserSelect:'none',
                           padding:'0 14px',boxSizing:'border-box',
                         }}>
-                        {opt.option_image_url&&renderMedia(opt.option_image_url,{width:'auto',height:32,objectFit:'contain',borderRadius:8,flexShrink:0})}
+                        {opt.option_image_url&&renderMedia(opt.option_image_url,{width:'auto',height:32,objectFit:'contain',borderRadius:8,flexShrink:0},{loading:'lazy'})}
                         {os.gradient ? (
                           <span style={{ flex:1,textAlign:'center',background:os.gradient,WebkitBackgroundClip:'text',backgroundClip:'text',color:'transparent',WebkitTextFillColor:'transparent' }}>{opt.option_text}</span>
                         ) : (
